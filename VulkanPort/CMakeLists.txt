@@ -5,6 +5,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(PAINTERLY_CPU_ONLY "Build model loading without Vulkan or GLFW" OFF)
+include(CTest)
+add_subdirectory(ModelLoading)
+if(PAINTERLY_CPU_ONLY)
+    return()
+endif()
+
 find_package(Vulkan REQUIRED)
 find_package(glfw3 3.3 CONFIG REQUIRED)
 find_program(GLSLC_EXECUTABLE NAMES glslc REQUIRED)
@@ -62,18 +69,24 @@ target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR})
 target_link_libraries(imgui PUBLIC Vulkan::Vulkan ${GLFW_TARGET})
 
 file(GLOB VK_TEMPLATE_SOURCES CONFIGURE_DEPENDS "${VK_TEMPLATE_DIR}/*.cpp")
-list(REMOVE_ITEM VK_TEMPLATE_SOURCES "${VK_TEMPLATE_DIR}/main.cpp")
-add_library(VkTemplateCore STATIC
-    ${VK_TEMPLATE_SOURCES}
-    "${CMAKE_CURRENT_SOURCE_DIR}/Settings/ParametersController.cpp")
+list(REMOVE_ITEM VK_TEMPLATE_SOURCES
+    "${VK_TEMPLATE_DIR}/main.cpp"
+    "${VK_TEMPLATE_DIR}/ObjPreview.cpp")
+add_library(VkTemplateCore STATIC ${VK_TEMPLATE_SOURCES})
 target_include_directories(VkTemplateCore PUBLIC "${VK_TEMPLATE_DIR}")
 target_link_libraries(VkTemplateCore PUBLIC Vulkan::Vulkan ${GLFW_TARGET} glm::glm imgui)
+set(MODEL_PREVIEW_DIR "${CMAKE_CURRENT_BINARY_DIR}/models")
+foreach(model sphere bunny teapot quad)
+    configure_file("models/${model}.obj" "${MODEL_PREVIEW_DIR}/${model}.obj" COPYONLY)
+endforeach()
 target_compile_definitions(VkTemplateCore PRIVATE
     VULKAN_CUBE_SHADER_DIR="${SHADER_OUTPUT_DIR}")
 
-add_executable(VulkanPort main.cpp)
+add_executable(VulkanPort main.cpp Rendering/Scene.cpp
+    Settings/ParametersController.cpp "${VK_TEMPLATE_DIR}/ObjPreview.cpp")
+target_compile_definitions(VulkanPort PRIVATE VULKAN_MODEL_PREVIEW_DIR="${MODEL_PREVIEW_DIR}")
 add_dependencies(VulkanPort VulkanPortShaders)
-target_link_libraries(VulkanPort PRIVATE VkTemplateCore)
+target_link_libraries(VulkanPort PRIVATE VkTemplateCore PainterlyModelLoading)
 
 if(MSVC)
     target_compile_options(VulkanPort PRIVATE /W4 /permissive-)

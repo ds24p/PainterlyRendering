@@ -1,7 +1,6 @@
 ﻿#include "VulkanContext.hpp"
 #include "Input.hpp"
 #include "Utils.hpp"
-#include "CubeMesh.hpp"
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_vulkan.h>
 #include <imgui.h>
@@ -18,7 +17,12 @@ struct MVP {
 VulkanContext::VulkanContext(uint32_t w, uint32_t h, const char* t,
     std::optional<std::string> preferredDeviceName)
     : width(w), height(h), title(t) {
-    init(preferredDeviceName);
+    try {
+        init(preferredDeviceName);
+    } catch (...) {
+        cleanup();
+        throw;
+    }
 }
 
 VulkanContext::~VulkanContext() {
@@ -76,7 +80,10 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
     poolInfo.pPoolSizes = &poolSize;
     poolInfo.maxSets = MAX_FRAMES_IN_FLIGHT;
 
-    VK_CHECK(vkCreateDescriptorPool(device->getDevice(), &poolInfo, nullptr, &descriptorPool));
+    if (vkCreateDescriptorPool(device->getDevice(), &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS) {
+        descriptorPool = VK_NULL_HANDLE;
+        throw std::runtime_error("Failed to create descriptor pool");
+    }
 
     // Create Descriptor Sets
     std::vector<VkDescriptorSetLayout> layouts(MAX_FRAMES_IN_FLIGHT, pipeline->getDescriptorSetLayout());
@@ -88,7 +95,9 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
     allocInfo.pSetLayouts = layouts.data();
 
     descriptorSets.resize(MAX_FRAMES_IN_FLIGHT);
-    VK_CHECK(vkAllocateDescriptorSets(device->getDevice(), &allocInfo, descriptorSets.data()));
+    if (vkAllocateDescriptorSets(device->getDevice(), &allocInfo, descriptorSets.data()) != VK_SUCCESS) {
+        throw std::runtime_error("Failed to allocate descriptor sets");
+    }
 
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
         VkDescriptorBufferInfo bufferInfo{};
@@ -117,34 +126,36 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
         pipeline->get()
     );
 
-    sync = new VulkanSync(device->getDevice(), MAX_FRAMES_IN_FLIGHT);
+    sync = new VulkanSync(device->getDevice(), MAX_FRAMES_IN_FLIGHT,
+        swapchain->getImageViews().size());
     initImGui();
-    camera = new Camera(45.0f, width / (float)height, 0.1f, 100.0f);
-    timer = new Timer();
-    mesh = new CubeMesh(device->getDevice(), device->getPhysicalDevice());
 
     LOG_INFO("Vulkan Context Initialized.");
 }
 
-void VulkanContext::run() {
-    while (!vulkanWindow->shouldClose()) {
-        vulkanWindow->pollEvents();
-        timer->update();
-        ImGui_ImplVulkan_NewFrame();
-        ImGui_ImplGlfw_NewFrame();
-        ImGui::NewFrame();
-        drawSettings();
-        ImGui::Render();
-        drawFrame();
+void VulkanContext::run(const std::function<Frame()>& buildFrame) {
+    try {
+        while (!vulkanWindow->shouldClose()) {
+            vulkanWindow->pollEvents();
+            ImGui_ImplVulkan_NewFrame();
+            ImGui_ImplGlfw_NewFrame();
+            ImGui::NewFrame();
+            const auto frame = buildFrame();
+            ImGui::Render();
+            drawFrame(frame);
+        }
+    } catch (...) {
+        // App-owned meshes may be destroyed as soon as run unwinds.
+        vkDeviceWaitIdle(device->getDevice());
+        throw;
     }
+    waitIdle();
+}
 
-    vkDeviceWaitIdle(device->getDevice());
-
-    if (imguiInitialized) {
-        ImGui_ImplVulkan_Shutdown();
-        ImGui_ImplGlfw_Shutdown();
-        ImGui::DestroyContext();
-        imguiInitialized = false;
+void VulkanContext::waitIdle() const {
+    const auto result = vkDeviceWaitIdle(device->getDevice());
+    if (result != VK_SUCCESS) {
+        throw std::runtime_error("device idle wait failed (" + std::to_string(result) + ")");
     }
 }
 
@@ -153,6 +164,7 @@ void VulkanContext::initImGui() {
     ImGui::CreateContext();
     ImGui::StyleColorsDark();
     if (!ImGui_ImplGlfw_InitForVulkan(window, true)) {
+        ImGui::DestroyContext();
         throw std::runtime_error("Failed to initialize ImGui GLFW backend");
     }
 
@@ -170,67 +182,14 @@ void VulkanContext::initImGui() {
     info.PipelineInfoMain.Subpass = 0;
     info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
     if (!ImGui_ImplVulkan_Init(&info)) {
+        ImGui_ImplGlfw_Shutdown();
+        ImGui::DestroyContext();
         throw std::runtime_error("Failed to initialize ImGui Vulkan backend");
     }
     imguiInitialized = true;
 }
 
-void VulkanContext::drawSettings() {
-    ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(500.0f, 680.0f), ImGuiCond_Always);
-    ImGui::Begin("Painterly settings");
-
-    constexpr const char* geometries[] = {"sphere", "bunny", "teapot", "quad", "bounce"};
-    int geometryIndex = 0;
-    for (int i = 0; i < 5; ++i) {
-        if (settings.geometry == geometries[i]) geometryIndex = i;
-    }
-    if (ImGui::Combo("Geometry", &geometryIndex, geometries, 5))
-        settings.geometry = geometries[geometryIndex];
-    ImGui::SliderFloat("Border", &settings.borderSize, 0.0f, 0.25f);
-    ImGui::SliderFloat("Ambient", &settings.ambient, 0.0f, 1.0f);
-
-    for (size_t i = 0; i < settings.layers.size(); ++i) {
-        auto& layer = settings.layers[i];
-        const std::string label = "Layer " + std::to_string(i + 1);
-        if (ImGui::TreeNode(label.c_str())) {
-            ImGui::Checkbox("Enabled", &layer.enabled);
-            ImGui::SliderInt("Stroke count", &layer.strokeCount, 0, 15000);
-            ImGui::SliderFloat("Stroke size", &layer.strokeSize, 0.04f, 0.4f);
-            ImGui::Checkbox("Rotate strokes", &layer.enableRotation);
-            ImGui::SliderFloat("Curve", &layer.curveFactor, 0.0f, 2.0f);
-            ImGui::SliderFloat2("Hue range", layer.hue.data(), 0.0f, 1.0f);
-            ImGui::SliderFloat2("Saturation range", layer.saturation.data(), 0.0f, 1.0f);
-            ImGui::SliderFloat2("Luminance range", layer.luminance.data(), 0.0f, 1.0f);
-            ImGui::SliderFloat("Specular amount", &layer.specularIntensity, 0.0f, 10.0f);
-            ImGui::SliderFloat("Specular power", &layer.specularPower, 0.0f, 10.0f);
-            ImGui::SliderFloat("Specular minimum", &layer.specularMin, 0.0f, 10.0f);
-            ImGui::SliderFloat("Specular fade", &layer.specularFadeIn, 0.0f, 5.0f);
-            ImGui::TreePop();
-        }
-    }
-
-    for (size_t i = 0; i < settings.lights.size(); ++i) {
-        auto& light = settings.lights[i];
-        const std::string label = "Light " + std::to_string(i + 1);
-        if (ImGui::TreeNode(label.c_str())) {
-            ImGui::Checkbox("Enabled", &light.enabled);
-            ImGui::SliderFloat("Latitude", &light.latitudeDegrees, -90.0f, 90.0f);
-            ImGui::SliderFloat("Longitude", &light.longitudeDegrees, -180.0f, 180.0f);
-            ImGui::SliderFloat("Hue", &light.hue, 0.0f, 1.0f);
-            ImGui::SliderFloat("Saturation", &light.saturation, 0.0f, 1.0f);
-            ImGui::SliderFloat("Luminance", &light.luminance, 0.0f, 5.0f);
-            ImGui::TreePop();
-        }
-    }
-
-    ImGui::TextWrapped("These controls update the painterly settings model. The cube shader does not use them yet.");
-    ImGui::Separator();
-    ImGui::Text("Running on: %s", deviceName.c_str());
-    ImGui::End();
-}
-
-void VulkanContext::drawFrame() {
+void VulkanContext::drawFrame(const Frame& frame) {
     size_t frameIndex = currentFrame;
 
     sync->waitForFrame(frameIndex);
@@ -250,21 +209,17 @@ void VulkanContext::drawFrame() {
         return;
     }
 
-    sync->resetFence(frameIndex);
-    float elapsedTime = timer->getTimeSinceStart();
-    float angle = glm::radians(elapsedTime * 45.0f); // 45 degrees/sec
-
-    // Update uniform buffer (MVP)
-    MVP mvp{};
-    mvp.model = glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0.0f, 1.0f, 0.0f));
-    mvp.view = camera->getViewMatrix();
-    mvp.proj = camera->getProjectionMatrix();
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        throw std::runtime_error("Failed to acquire swapchain image: " + std::to_string(result));
+    }
+    sync->waitForImage(imageIndex);
+    const MVP mvp{frame.model, frame.camera.getViewMatrix(), frame.camera.getProjectionMatrix()};
     uniformBuffers[frameIndex]->copyData(&mvp, sizeof(MVP));
 
     command->recordCommandBuffer(
         imageIndex,
-        mesh,
-        camera,
+        &frame.mesh,
+        &frame.camera,
         pipeline->getLayout(),
         descriptorSets[frameIndex]
     );
@@ -282,11 +237,16 @@ void VulkanContext::drawFrame() {
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &cmd;
 
-    VkSemaphore signalSemaphores[] = { sync->getRenderFinishedSemaphore(frameIndex) };
+    VkSemaphore signalSemaphores[] = { sync->getRenderFinishedSemaphore(imageIndex) };
     submitInfo.signalSemaphoreCount = 1;
     submitInfo.pSignalSemaphores = signalSemaphores;
 
-    VK_CHECK(vkQueueSubmit(device->getGraphicsQueue(), 1, &submitInfo, sync->getInFlightFence(frameIndex)));
+    sync->resetFence(frameIndex);
+    result = vkQueueSubmit(device->getGraphicsQueue(), 1, &submitInfo, sync->getInFlightFence(frameIndex));
+    if (result != VK_SUCCESS) {
+        throw std::runtime_error("Failed to submit indexed draw: " + std::to_string(result));
+    }
+    sync->trackImageSubmission(imageIndex, frameIndex);
 
     VkPresentInfoKHR presentInfo{};
     presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -300,6 +260,8 @@ void VulkanContext::drawFrame() {
     result = vkQueuePresentKHR(device->getPresentQueue(), &presentInfo);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
         LOG_WARN("Swapchain suboptimal or outdated — recreate needed");
+    } else if (result != VK_SUCCESS) {
+        throw std::runtime_error("Failed to present swapchain image: " + std::to_string(result));
     }
 
     currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
@@ -308,19 +270,20 @@ void VulkanContext::drawFrame() {
 void VulkanContext::cleanup() {
     LOG_INFO("Cleaning up...");
 
-    vkDeviceWaitIdle(device->getDevice());
+    if (device) vkDeviceWaitIdle(device->getDevice());
 
+    if (imguiInitialized) {
+        ImGui_ImplVulkan_Shutdown();
+        ImGui_ImplGlfw_Shutdown();
+        ImGui::DestroyContext();
+    }
+    delete command;
+    if (descriptorPool) vkDestroyDescriptorPool(device->getDevice(), descriptorPool, nullptr);
     for (auto buf : uniformBuffers) {
         delete buf;
     }
 
-    vkDestroyDescriptorPool(device->getDevice(), descriptorPool, nullptr);
-
-    delete mesh;
-    delete camera;
-    delete timer;
     delete sync;
-    delete command;
     delete pipeline;
     delete framebuffer;
     delete renderPass;
@@ -329,10 +292,11 @@ void VulkanContext::cleanup() {
     
 
     // 🔽 Manually destroy surface if not handled in VulkanWindow
-    vkDestroySurfaceKHR(instance->getInstance(), vulkanWindow->getSurface(), nullptr);
+    if (instance && vulkanWindow->getSurface()) {
+        vkDestroySurfaceKHR(instance->getInstance(), vulkanWindow->getSurface(), nullptr);
+    }
 
     delete vulkanWindow;
     delete instance;
 
-    glfwTerminate();
 }

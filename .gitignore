@@ -8,8 +8,35 @@ public
 *.bbl
 *.blg
 .DS_Store
+
+# Vulkan / CMake build artifacts
 VulkanPort/build/
-# Private agent evidence, raw transcripts and generated audit logs.
+VulkanPort/out/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+CMakeUserPresets.json
+
+# Compiled binaries and shaders
+*.exe
+*.dll
+*.lib
+*.pdb
+*.ilk
+*.spv
+
+# Visual Studio and IDE settings
+.vs/
+*.vcxproj.user
+*.suo
+.idea/
+
+# ImGui runtime settings
+imgui.ini
+
+# Private agent evidence, raw transcripts and generated audit logs
 /.m1-private/
 /.agent-logs/
 /.codex/config.toml.backup
