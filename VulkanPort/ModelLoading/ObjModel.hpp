@@ -7,21 +7,26 @@
 #include <vector>
 
 namespace painterly {
+using std::array;
+using std::filesystem::path;
+using std::size_t;
+using std::uint32_t;
+using std::vector;
 
 struct ModelVertex {
-    std::array<float, 3> position;
-    std::array<float, 3> normal;
-    std::array<float, 2> uv{};
+    array<float, 3> position;
+    array<float, 3> normal;
+    array<float, 2> uv{};
 };
 
 struct ObjModel {
-    std::size_t sourcePositionCount{};
+    vector<ModelVertex> vertices;
+    vector<uint32_t> indices;
+    size_t sourcePositionCount{};
     bool hasUVs{};
-    std::vector<ModelVertex> vertices;
-    std::vector<std::uint32_t> indices;
 };
 
 // Throws std::runtime_error with the source path on failure.
-ObjModel loadObjModel(const std::filesystem::path& path);
+ObjModel loadObjModel(const path& path);
 
 } // namespace painterly

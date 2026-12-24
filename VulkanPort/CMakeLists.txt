@@ -82,7 +82,7 @@ endforeach()
 target_compile_definitions(VkTemplateCore PRIVATE
     VULKAN_CUBE_SHADER_DIR="${SHADER_OUTPUT_DIR}")
 
-add_executable(VulkanPort main.cpp Scene.cpp
+add_executable(VulkanPort main.cpp Rendering/Scene.cpp
     Settings/ParametersController.cpp "${VK_TEMPLATE_DIR}/ObjPreview.cpp")
 target_compile_definitions(VulkanPort PRIVATE VULKAN_MODEL_PREVIEW_DIR="${MODEL_PREVIEW_DIR}")
 add_dependencies(VulkanPort VulkanPortShaders)

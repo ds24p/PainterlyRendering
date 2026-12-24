@@ -14,10 +14,20 @@
 #include <string_view>
 
 namespace painterly {
+using std::array;
+using std::filesystem::path;
+using std::map;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::uint32_t;
+using std::vector;
+
 namespace {
 
 template <typename Number>
-bool parseNumber(std::string_view token, Number& value) {
+bool parseNumber(string_view token, Number& value) {
     if (token.starts_with('+')) {
         token.remove_prefix(1);
         if (token.starts_with('-')) return false;
@@ -27,12 +37,12 @@ bool parseNumber(std::string_view token, Number& value) {
     return error == std::errc{} && end == token.data() + token.size();
 }
 
-bool validIndex(std::string_view token) {
+bool validIndex(string_view token) {
     int value{};
     return parseNumber(token, value) && value != 0;
 }
 
-bool validCorner(std::string_view token) {
+bool validCorner(string_view token) {
     const auto first = token.find('/');
     if (!validIndex(token.substr(0, first))) return false;
     if (first == token.npos) return true;
@@ -44,13 +54,13 @@ bool validCorner(std::string_view token) {
 }
 
 // Upstream can turn malformed numbers into zero or skip short faces.
-std::size_t validateGeometryText(std::string& text) {
+size_t validateGeometryText(string& text) {
     if (text.find('\0') != text.npos) throw std::runtime_error("embedded NUL in OBJ");
     std::istringstream input(text);
-    std::size_t lineNumber = 0;
-    std::size_t lineOffset = 0;
-    std::size_t triangles = 0;
-    for (std::string line; std::getline(input, line);) {
+    size_t lineNumber = 0;
+    size_t lineOffset = 0;
+    size_t triangles = 0;
+    for (string line; std::getline(input, line);) {
         ++lineNumber;
         const auto lineLength = line.size();
         if (const auto comment = line.find('#'); comment != line.npos) {
@@ -59,14 +69,14 @@ std::size_t validateGeometryText(std::string& text) {
         }
         lineOffset += lineLength + 1;
         std::istringstream record(line);
-        std::string type;
+        string type;
         record >> type;
         if (type != "v" && type != "vn" && type != "vt" && type != "f") continue;
         const auto fail = [&](const char* reason) {
             throw std::runtime_error("line " + std::to_string(lineNumber) + ": " + reason);
         };
         int count = 0;
-        for (std::string token; record >> token;) {
+        for (string token; record >> token;) {
             ++count;
             if (type == "f") {
                 if (!validCorner(token)) fail("invalid face index");
@@ -86,18 +96,18 @@ std::size_t validateGeometryText(std::string& text) {
     return triangles;
 }
 
-template <std::size_t Width>
-std::array<float, Width> attribute(const std::vector<tinyobj::real_t>& data, int index,
+template <size_t Width>
+array<float, Width> attribute(const vector<tinyobj::real_t>& data, int index,
                                   const char* name) {
-    if (index < 0 || static_cast<std::size_t>(index) >= data.size() / Width) {
-        throw std::runtime_error(std::string("invalid ") + name + " index");
+    if (index < 0 || static_cast<size_t>(index) >= data.size() / Width) {
+        throw std::runtime_error(string("invalid ") + name + " index");
     }
-    std::array<float, Width> result{};
-    const auto offset = static_cast<std::size_t>(index) * Width;
-    for (std::size_t i = 0; i < Width; ++i) {
+    array<float, Width> result{};
+    const auto offset = static_cast<size_t>(index) * Width;
+    for (size_t i = 0; i < Width; ++i) {
         const auto value = data[offset + i];
         if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
-            throw std::runtime_error(std::string("non-finite or out-of-range ") + name);
+            throw std::runtime_error(string("non-finite or out-of-range ") + name);
         }
         result[i] = static_cast<float>(value);
     }
@@ -106,7 +116,7 @@ std::array<float, Width> attribute(const std::vector<tinyobj::real_t>& data, int
 
 } // namespace
 
-ObjModel loadObjModel(const std::filesystem::path& path) {
+ObjModel loadObjModel(const path& path) {
     try {
         std::ifstream input(path, std::ios::binary);
         if (!input) throw std::runtime_error("cannot open OBJ");
@@ -132,8 +142,8 @@ ObjModel loadObjModel(const std::filesystem::path& path) {
         ObjModel model;
         model.sourcePositionCount = source.vertices.size() / 3;
         model.indices.reserve(triangleCount * 3);
-        std::map<std::array<int, 3>, std::uint32_t> vertexIndices;
-        std::optional<bool> uvCoverage;
+        map<array<int, 3>, uint32_t> vertexIndices;
+        optional<bool> uvCoverage;
         for (const auto& shape : reader.GetShapes()) {
             if (shape.mesh.indices.size() != shape.mesh.num_face_vertices.size() * 3) {
                 throw std::runtime_error("invalid triangle geometry");
@@ -145,9 +155,9 @@ ObjModel loadObjModel(const std::filesystem::path& path) {
                     throw std::runtime_error("incomplete UV coverage");
                 }
                 uvCoverage = hasUV;
-                const std::array key{corner.vertex_index, corner.normal_index, corner.texcoord_index};
+                const array key{corner.vertex_index, corner.normal_index, corner.texcoord_index};
                 const auto [entry, inserted] = vertexIndices.try_emplace(
-                    key, static_cast<std::uint32_t>(model.vertices.size()));
+                    key, static_cast<uint32_t>(model.vertices.size()));
                 if (inserted) {
                     ModelVertex vertex{
                         attribute<3>(source.vertices, corner.vertex_index, "position"),

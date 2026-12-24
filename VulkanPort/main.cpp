@@ -1,5 +1,5 @@
 #include "External/VkTemplate/VulkanContext.hpp"
-#include "Scene.hpp"
+#include "Rendering/Scene.hpp"
 #include "Settings/ParametersController.hpp"
 #include <imgui.h>
 

@@ -116,7 +116,7 @@ The earlier Vulkan validation results apply to the preview before the Scene refa
 
 ## Files and pull request
 
-New branch files include `scripts/export-models.mjs`, the eight OBJ files and export documentation under `VulkanPort/models/`, the CPU loader and tests under `VulkanPort/ModelLoading/`, `External/VkTemplate/ObjPreview.cpp/.hpp`, and `VulkanPort/Scene.cpp/.hpp`.
+New branch files include `scripts/export-models.mjs`, the eight OBJ files and export documentation under `VulkanPort/models/`, the CPU loader and tests under `VulkanPort/ModelLoading/`, `External/VkTemplate/ObjPreview.cpp/.hpp`, and `VulkanPort/Rendering/Scene.cpp/.hpp`.
 
 Existing code changes across the feature branch include the Vulkan CMake entry point, `main.cpp`, `Mesh`, `VulkanBuffer`, `VulkanContext`, `VulkanPipeline`, and `VulkanSync`.
 

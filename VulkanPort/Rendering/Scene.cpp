@@ -1,23 +1,26 @@
 #include "Scene.hpp"
 
-#include "External/VkTemplate/CubeMesh.hpp"
-#include "External/VkTemplate/ObjPreview.hpp"
+#include "../External/VkTemplate/CubeMesh.hpp"
+#include "../External/VkTemplate/ObjPreview.hpp"
 
 #include <algorithm>
 #include <glm/gtc/matrix_transform.hpp>
 #include <utility>
 
-GameObject::GameObject(std::optional<std::filesystem::path> path) : path(std::move(path)) {}
+using std::make_unique;
+using std::move;
+
+GameObject::GameObject(optional<path> path) : modelPath(move(path)) {}
 
 void GameObject::load(VkDevice device, VkPhysicalDevice physicalDevice) {
     if (gpuMesh) return;
-    if (!path) {
-        gpuMesh = std::make_unique<CubeMesh>(device, physicalDevice);
+    if (!modelPath) {
+        gpuMesh = make_unique<CubeMesh>(device, physicalDevice);
         return;
     }
 
-    const auto data = loadObjPreview(*path);
-    auto candidate = std::make_unique<Mesh>(device, physicalDevice,
+    const auto data = loadObjPreview(*modelPath);
+    auto candidate = make_unique<Mesh>(device, physicalDevice,
         data.vertices, data.indices, data.hasUVs);
     glm::dvec3 minimum(data.vertices.front().position);
     glm::dvec3 maximum = minimum;
