@@ -4,6 +4,7 @@
 #include <vector>
 #include <string>
 #include <optional>
+#include <functional>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -18,29 +19,34 @@
 #include "VulkanCommand.hpp"
 #include "VulkanSync.hpp"
 #include "Camera.hpp"
-#include "Timer.hpp"
 #include "Mesh.hpp"
 #include "VulkanBuffer.hpp"
-#include "../../Settings/ParametersController.hpp"
 
 constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
 
 class VulkanContext {
 public:
+    struct Frame {
+        Mesh& mesh;
+        Camera& camera;
+        glm::mat4 model;
+    };
+
     VulkanContext(uint32_t width, uint32_t height, const char* title,
-        std::optional<std::string> preferredDeviceName = std::nullopt,
-        const MeshData* startupMesh = nullptr);
+        std::optional<std::string> preferredDeviceName = std::nullopt);
     ~VulkanContext();
-    void run();
+    void run(const std::function<Frame()>& buildFrame);
+    void waitIdle() const;
+    VkDevice getDevice() const { return device->getDevice(); }
+    VkPhysicalDevice getPhysicalDevice() const { return device->getPhysicalDevice(); }
+    const std::string& getDeviceName() const { return deviceName; }
+    void setWindowTitle(const char* windowTitle) { glfwSetWindowTitle(window, windowTitle); }
 
 private:
-    void init(const std::optional<std::string>& preferredDeviceName, const MeshData* startupMesh);
-    void drawFrame();
+    void init(const std::optional<std::string>& preferredDeviceName);
+    void drawFrame(const Frame& frame);
     void initImGui();
-    const char* drawSettings();
-    void switchGeometry(const char* geometry);
-    void frameObjPreview();
     void cleanup();
 
     uint32_t width, height;
@@ -58,17 +64,11 @@ private:
     VulkanPipeline* pipeline = nullptr;
     VulkanCommand* command = nullptr;
     VulkanSync* sync = nullptr;
-    Camera* camera = nullptr;
-    Timer* timer = nullptr;
-    std::unique_ptr<Mesh> mesh;
-    glm::mat4 previewTransform{1.0f};
 
     // 🔥 Added for Uniform Buffers and Descriptor Sets
     std::vector<VulkanBuffer*> uniformBuffers;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> descriptorSets;
-    painterly::ParametersController settings;
-    std::string geometryError;
     bool imguiInitialized = false;
     std::string deviceName;
 };

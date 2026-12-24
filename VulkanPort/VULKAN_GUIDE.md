@@ -4,7 +4,8 @@ The Vulkan application opens a 1280×720 GLFW window with an ImGui settings pane
 
 ## Project layout
 
-- `main.cpp` creates `VulkanContext` and starts its loop.
+- `main.cpp` owns the settings panel, the geometry activation callback, and the game objects in an `std::unordered_map`.
+- `Scene.*` supplies the current game object and preview camera and transform. Each game object owns its own lazily uploaded mesh.
 - `External/VkTemplate/VulkanContext.*` owns initialization, the frame loop, and Vulkan object lifetime.
 - `External/VkTemplate/VulkanInstance.*`, `VulkanDevice.*`, and `VulkanWindow.*` create the Vulkan instance, GPU device, and GLFW window/surface.
 - `External/VkTemplate/VulkanSwapChain.*`, `VulkanFrameBuffer.*`, and `VulkanRenderPass.*` manage the images that are drawn to and presented.
@@ -27,7 +28,7 @@ cmake --build VulkanPort/build
 ./VulkanPort/build/VulkanPort
 ```
 
-The first configure needs network access for dependencies without an installed package or a local source override.
+The first configure needs network access for dependencies without an installed package or a local source override. Tests are enabled by default and add [Catch2 v3.8.1](ModelLoading/README.md). Configure with `-DBUILD_TESTING=OFF` for an application-only build without Catch2 or the CPU test executable.
 
 ## Windows startup previews
 
@@ -43,7 +44,7 @@ If SDK discovery fails, set `VULKAN_SDK` to the SDK installation. If CMake canno
 
 ### Offline build
 
-Prepare local copies of TinyObjLoader `v2.0.0rc13`, GLM `1.0.3`, and Dear ImGui `v1.93.1` on a connected machine if needed. The [CPU loader guide](ModelLoading/README.md) gives the TinyObjLoader clone command and exact commit check. With those source directories and the installed GLFW package under `VulkanPort/build/deps`, use the following commands. Adjust the paths to match where you keep the copies.
+Prepare local copies of TinyObjLoader `v2.0.0rc13`, GLM `1.0.3`, Dear ImGui `v1.93.1`, and Catch2 `v3.8.1` on a connected machine if needed. The [CPU loader guide](ModelLoading/README.md) gives the TinyObjLoader and Catch2 clone commands and exact commit checks. With those source directories and the installed GLFW package under `VulkanPort/build/deps`, use the following commands. Adjust the paths to match where you keep the copies.
 
 ```powershell
 $deps = (Resolve-Path .\VulkanPort\build\deps).Path
@@ -51,7 +52,8 @@ cmake -S VulkanPort -B VulkanPort/build/gpu-model-preview -A x64 `
     "-DCMAKE_PREFIX_PATH=$deps/glfw-install" `
     "-DFETCHCONTENT_SOURCE_DIR_TINYOBJLOADER:PATH=$deps/tinyobjloader-src" `
     "-DFETCHCONTENT_SOURCE_DIR_GLM:PATH=$deps/glm-src" `
-    "-DFETCHCONTENT_SOURCE_DIR_IMGUI:PATH=$deps/imgui-src"
+    "-DFETCHCONTENT_SOURCE_DIR_IMGUI:PATH=$deps/imgui-src" `
+    "-DFETCHCONTENT_SOURCE_DIR_CATCH2:PATH=$deps/catch2-src"
 cmake --build VulkanPort/build/gpu-model-preview --config Release
 ctest --test-dir VulkanPort/build/gpu-model-preview -C Release --output-on-failure
 ```
@@ -72,7 +74,7 @@ Remove-Item Env:VK_INSTANCE_LAYERS
 
 `--model` takes an OBJ path relative to the launch directory or an absolute path. OBJ startup logs report source positions, unified vertices, triangles, indices, and uploaded counts. Android should report UVs absent. The preview uses a constant vertex color and a bounds-based model matrix to fit the object while preserving its uploaded coordinates. The OBJ preview camera is offset horizontally to leave room for the settings panel.
 
-To try another model, use `--model` with an OBJ in the [supported triangle format](ModelLoading/README.md#input-and-output). Use an absolute OBJ path when launching from the build directory. Adding another bundled dropdown entry requires updating the model list in CMake and `VulkanContext::drawSettings()` together. The dropdown resolves its built-in models from the configured build directory regardless of launch directory. A relocated build needs a new configure because the bundled-model and shader paths are configure-time absolute paths.
+To try another model, use `--model` with an OBJ in the [supported triangle format](ModelLoading/README.md#input-and-output). Use an absolute OBJ path when launching from the build directory. Adding another bundled dropdown entry requires updating the model lists in CMake and `main.cpp` together. The dropdown resolves its built-in models from the configured build directory regardless of launch directory. A relocated build needs a new configure because the bundled-model and shader paths are configure-time absolute paths.
 
 ## Verify runtime switching on Windows
 
@@ -97,7 +99,7 @@ try {
 
 In that window, select bunny, then teapot. The panel should show the missing-file diagnostic while bunny stays selected and visible. Select another valid model to clear the error. Close the window to restore the staged copy. The source OBJ files are outside this procedure.
 
-The renderer handles a selection between the UI frame and the next graphics submission. It loads and uploads a candidate with the same code used at startup, then checks `vkDeviceWaitIdle` before retiring the previous mesh. The next command buffer recording binds the new buffers. A load or upload failure leaves the active mesh and selected name in place. Switching can briefly stall while files load and graphics work finishes. The preview has a fixed camera and automatic rotation.
+The application handles a selection during UI frame construction, before image acquisition and fence reset. The callback finds the game object in the map and loads its mesh on first use. After a successful device-idle wait, the scene references that object and the next draw uses its buffers. Returning to a previously activated bundled model reuses its GPU mesh. Check for one `Loaded` log line and multiple `Displaying` lines for that model after switching away and back. A load or upload failure keeps the previous object and selected name. To test missing-file recovery, remove the staged copy before that model's first activation in the process. Switching can briefly stall while files load and graphics work finishes.
 
 ## Startup sequence
 
@@ -105,13 +107,13 @@ The renderer handles a selection between the UI frame and the next graphics subm
 
 1. **Window and surface.** `VulkanWindow` starts GLFW and creates the 1280×720 window. `VulkanInstance` creates a `VkInstance`; GLFW then creates a `VkSurfaceKHR` for that window.
 2. **Device and queues.** `VulkanDevice` selects a physical GPU that supports graphics and presentation, creates a logical device, and obtains graphics and present queues. By default it prefers a suitable NVIDIA GPU, falling back to the first suitable GPU if NVIDIA is unavailable. `VulkanContext` can optionally receive an exact preferred device name as its fourth constructor argument; if that name is missing or unsuitable, startup reports an error instead of silently choosing another GPU.
-3. **Mesh and swapchain.** `Mesh` uploads the cube or OBJ data after logical device creation. `VulkanSwapchain` chooses a surface format and present mode, creates swapchain images, and makes an image view for each image.
+3. **Swapchain.** `VulkanSwapchain` chooses a surface format and present mode, creates swapchain images, and makes an image view for each image.
 4. **Render pass and framebuffers.** The render pass describes the color attachment and its clear/present layouts. A framebuffer binds each swapchain image view to that render pass.
 5. **Graphics pipeline.** `VulkanPipeline` loads `vert.spv` and `frag.spv`, creates shader modules, defines vertex input and rasterization state, and creates the pipeline layout and graphics pipeline.
 6. **Uniform buffers and descriptors.** Two uniform buffers are allocated, one for each frame in flight. Descriptor sets connect each buffer to the vertex shader's uniform block at set 0, binding 0.
-7. **Commands, synchronization, and UI.** `VulkanCommand` allocates one command buffer per swapchain image. `VulkanSync` creates per-frame acquire semaphores and fences and per-image render-finished semaphores. The camera, timer, and ImGui are initialized before the frame loop starts.
+7. **Commands, synchronization, and UI.** `VulkanCommand` allocates one command buffer per swapchain image. `VulkanSync` creates per-frame acquire semaphores and fences and per-image render-finished semaphores. The context initializes the ImGui backends. After context construction, the app uploads the startup mesh and initializes the scene before entering the frame loop.
 
-`Mesh` owns the vertex and uint32 index buffers through `std::unique_ptr`. Each `VulkanBuffer` owns its Vulkan buffer and host-visible, coherent allocation. Upload uses map, copy, and unmap. If construction or upload fails, the candidate releases the buffers and allocations it acquired. At shutdown the context waits for the device, releases command buffers and mesh buffers, then tears down the device.
+`Mesh` owns the vertex and uint32 index buffers through `std::unique_ptr`. Each `VulkanBuffer` owns its Vulkan buffer and host-visible, coherent allocation. Upload uses map, copy, and unmap. If construction or upload fails, the candidate releases the buffers and allocations it acquired. The context waits for submitted work on both normal and exceptional loop exit. The app then destroys the scene and the map of mesh owners before destroying the renderer and its device.
 
 ## What the graphics pipeline does
 
@@ -199,7 +201,7 @@ The name must match the Vulkan physical-device name reported by the driver. Leav
 
 The ImGui panel currently edits `Settings/ParametersController`, but the cube shaders only read the MVP matrices and vertex colors. The painterly controls therefore change settings data without changing the cube's appearance.
 
-At present, `VulkanContext` owns the settings instance and calls the ImGui panel code. This is a convenient demo arrangement, not a requirement of Vulkan. A cleaner application design would put the settings model and panel in the app/UI layer, then pass only render-relevant values to the renderer. The renderer can accept generic ImGui draw data without knowing which settings produced it.
+The application owns the settings instance and builds the ImGui panel through the frame callback. The context owns the ImGui backends and records the draw data alongside borrowed scene data. The preview has a fixed camera and automatic rotation.
 
 ## Current limits
 

@@ -1,12 +1,9 @@
 ﻿#include "VulkanContext.hpp"
 #include "Input.hpp"
 #include "Utils.hpp"
-#include "CubeMesh.hpp"
-#include "ObjPreview.hpp"
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_vulkan.h>
 #include <imgui.h>
-#include <algorithm>
 #include <stdexcept>
 #include <iostream>
 #include <glm/gtc/matrix_transform.hpp>
@@ -17,29 +14,11 @@ struct MVP {
     glm::mat4 proj;
 };
 
-namespace {
-
-glm::mat4 objPreviewTransform(const std::vector<Vertex>& vertices) {
-    glm::dvec3 minimum(vertices.front().position);
-    glm::dvec3 maximum = minimum;
-    for (const auto& vertex : vertices) {
-        minimum = glm::min(minimum, glm::dvec3(vertex.position));
-        maximum = glm::max(maximum, glm::dvec3(vertex.position));
-    }
-    const glm::dvec3 center = (minimum + maximum) * 0.5;
-    const double radius = glm::length(maximum - center);
-    const double scale = 0.9 / std::max(radius, 1e-6);
-    const auto framing = glm::translate(glm::dmat4(1.0), -center * scale);
-    return glm::mat4(glm::scale(framing, glm::dvec3(scale)));
-}
-
-} // namespace
-
 VulkanContext::VulkanContext(uint32_t w, uint32_t h, const char* t,
-    std::optional<std::string> preferredDeviceName, const MeshData* startupMesh)
+    std::optional<std::string> preferredDeviceName)
     : width(w), height(h), title(t) {
     try {
-        init(preferredDeviceName, startupMesh);
+        init(preferredDeviceName);
     } catch (...) {
         cleanup();
         throw;
@@ -50,8 +29,7 @@ VulkanContext::~VulkanContext() {
     cleanup();
 }
 
-void VulkanContext::init(const std::optional<std::string>& preferredDeviceName,
-                         const MeshData* startupMesh) {
+void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) {
     LOG_INFO("Initializing Vulkan Context...");
 
     vulkanWindow = new VulkanWindow(width, height, title);
@@ -63,19 +41,6 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName,
     vulkanWindow->createAndGetSurface(instance->getInstance());
 
     device = new VulkanDevice(instance->getInstance(), vulkanWindow->getSurface(), preferredDeviceName);
-    if (startupMesh) {
-        mesh = std::make_unique<Mesh>(device->getDevice(), device->getPhysicalDevice(),
-            startupMesh->vertices, startupMesh->indices, startupMesh->hasUVs);
-        previewTransform = objPreviewTransform(startupMesh->vertices);
-        settings.geometry = "Startup OBJ";
-    } else {
-        mesh = std::make_unique<CubeMesh>(device->getDevice(), device->getPhysicalDevice());
-        settings.geometry = "Cube";
-    }
-    std::cout << "Uploaded " << mesh->getVertexCount() << " vertices and "
-              << mesh->getIndexCount() << " indices (UVs "
-              << (mesh->hasUVs() ? "present" : "absent") << ").\n";
-
     VkPhysicalDeviceProperties physicalDeviceProperties{};
     vkGetPhysicalDeviceProperties(device->getPhysicalDevice(), &physicalDeviceProperties);
     deviceName = physicalDeviceProperties.deviceName;
@@ -163,27 +128,35 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName,
 
     sync = new VulkanSync(device->getDevice(), MAX_FRAMES_IN_FLIGHT,
         swapchain->getImageViews().size());
-    camera = new Camera(45.0f, width / (float)height, 0.1f, 100.0f);
-    if (startupMesh) frameObjPreview();
-    timer = new Timer();
     initImGui();
 
     LOG_INFO("Vulkan Context Initialized.");
 }
 
-void VulkanContext::run() {
-    while (!vulkanWindow->shouldClose()) {
-        vulkanWindow->pollEvents();
-        timer->update();
-        ImGui_ImplVulkan_NewFrame();
-        ImGui_ImplGlfw_NewFrame();
-        ImGui::NewFrame();
-        const char* requestedGeometry = drawSettings();
-        ImGui::Render();
-        if (requestedGeometry) switchGeometry(requestedGeometry);
-        drawFrame();
+void VulkanContext::run(const std::function<Frame()>& buildFrame) {
+    try {
+        while (!vulkanWindow->shouldClose()) {
+            vulkanWindow->pollEvents();
+            ImGui_ImplVulkan_NewFrame();
+            ImGui_ImplGlfw_NewFrame();
+            ImGui::NewFrame();
+            const auto frame = buildFrame();
+            ImGui::Render();
+            drawFrame(frame);
+        }
+    } catch (...) {
+        // App-owned meshes may be destroyed as soon as run unwinds.
+        vkDeviceWaitIdle(device->getDevice());
+        throw;
     }
+    waitIdle();
+}
 
+void VulkanContext::waitIdle() const {
+    const auto result = vkDeviceWaitIdle(device->getDevice());
+    if (result != VK_SUCCESS) {
+        throw std::runtime_error("device idle wait failed (" + std::to_string(result) + ")");
+    }
 }
 
 void VulkanContext::initImGui() {
@@ -216,106 +189,7 @@ void VulkanContext::initImGui() {
     imguiInitialized = true;
 }
 
-void VulkanContext::frameObjPreview() {
-    // Make room for the settings panel on the left in OBJ previews.
-    camera->setPosition({-0.45f, 0.0f, 3.0f});
-    camera->setTarget({-0.45f, 0.0f, 0.0f});
-}
-
-void VulkanContext::switchGeometry(const char* geometry) {
-    try {
-        std::string selected(geometry);
-        const auto path = std::filesystem::path(VULKAN_MODEL_PREVIEW_DIR) / (selected + ".obj");
-        const auto previewTitle = "Vulkan OBJ Preview - " + path.filename().string();
-        const auto data = loadObjPreview(path);
-        auto candidate = std::make_unique<Mesh>(device->getDevice(), device->getPhysicalDevice(),
-            data.vertices, data.indices, data.hasUVs);
-        const auto framing = objPreviewTransform(data.vertices);
-
-        // All older submissions may reference the current mesh. Finish them
-        // before replacing it, and before drawFrame resets the next fence.
-        const VkResult result = vkDeviceWaitIdle(device->getDevice());
-        if (result != VK_SUCCESS) {
-            throw std::runtime_error("device idle wait failed (" + std::to_string(result) + ")");
-        }
-
-        mesh.swap(candidate);
-        previewTransform = framing;
-        if (settings.geometry == "Cube") frameObjPreview();
-        settings.geometry.swap(selected);
-        glfwSetWindowTitle(window, previewTitle.c_str());
-        geometryError.clear();
-    } catch (const std::exception& error) {
-        geometryError = std::string("Could not display ") + geometry + ": " + error.what();
-        LOG_ERROR(geometryError);
-        return;
-    }
-    LOG_INFO("Displaying " << settings.geometry << ": " << mesh->getVertexCount()
-        << " vertices, " << mesh->getIndexCount() << " indices");
-}
-
-const char* VulkanContext::drawSettings() {
-    ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(500.0f, 680.0f), ImGuiCond_Always);
-    ImGui::Begin("Painterly settings");
-
-    constexpr const char* geometries[] = {"sphere", "bunny", "teapot", "quad"};
-    const char* requestedGeometry = nullptr;
-    if (ImGui::BeginCombo("Geometry", settings.geometry.c_str())) {
-        for (const char* geometry : geometries) {
-            const bool active = settings.geometry == geometry;
-            if (ImGui::Selectable(geometry, active) && !active) requestedGeometry = geometry;
-            if (active) ImGui::SetItemDefaultFocus();
-        }
-        ImGui::Selectable("bounce (simulation unavailable)", false, ImGuiSelectableFlags_Disabled);
-        ImGui::EndCombo();
-    }
-    if (!geometryError.empty()) ImGui::TextWrapped("%s", geometryError.c_str());
-    ImGui::SliderFloat("Border", &settings.borderSize, 0.0f, 0.25f);
-    ImGui::SliderFloat("Ambient", &settings.ambient, 0.0f, 1.0f);
-
-    for (size_t i = 0; i < settings.layers.size(); ++i) {
-        auto& layer = settings.layers[i];
-        const std::string label = "Layer " + std::to_string(i + 1);
-        if (ImGui::TreeNode(label.c_str())) {
-            ImGui::Checkbox("Enabled", &layer.enabled);
-            ImGui::SliderInt("Stroke count", &layer.strokeCount, 0, 15000);
-            ImGui::SliderFloat("Stroke size", &layer.strokeSize, 0.04f, 0.4f);
-            ImGui::Checkbox("Rotate strokes", &layer.enableRotation);
-            ImGui::SliderFloat("Curve", &layer.curveFactor, 0.0f, 2.0f);
-            ImGui::SliderFloat2("Hue range", layer.hue.data(), 0.0f, 1.0f);
-            ImGui::SliderFloat2("Saturation range", layer.saturation.data(), 0.0f, 1.0f);
-            ImGui::SliderFloat2("Luminance range", layer.luminance.data(), 0.0f, 1.0f);
-            ImGui::SliderFloat("Specular amount", &layer.specularIntensity, 0.0f, 10.0f);
-            ImGui::SliderFloat("Specular power", &layer.specularPower, 0.0f, 10.0f);
-            ImGui::SliderFloat("Specular minimum", &layer.specularMin, 0.0f, 10.0f);
-            ImGui::SliderFloat("Specular fade", &layer.specularFadeIn, 0.0f, 5.0f);
-            ImGui::TreePop();
-        }
-    }
-
-    for (size_t i = 0; i < settings.lights.size(); ++i) {
-        auto& light = settings.lights[i];
-        const std::string label = "Light " + std::to_string(i + 1);
-        if (ImGui::TreeNode(label.c_str())) {
-            ImGui::Checkbox("Enabled", &light.enabled);
-            ImGui::SliderFloat("Latitude", &light.latitudeDegrees, -90.0f, 90.0f);
-            ImGui::SliderFloat("Longitude", &light.longitudeDegrees, -180.0f, 180.0f);
-            ImGui::SliderFloat("Hue", &light.hue, 0.0f, 1.0f);
-            ImGui::SliderFloat("Saturation", &light.saturation, 0.0f, 1.0f);
-            ImGui::SliderFloat("Luminance", &light.luminance, 0.0f, 5.0f);
-            ImGui::TreePop();
-        }
-    }
-
-    ImGui::TextWrapped("The preview uses only the Geometry setting.");
-    ImGui::Separator();
-    ImGui::Text("Running on: %s", deviceName.c_str());
-    ImGui::End();
-    return requestedGeometry;
-}
-
-void VulkanContext::drawFrame() {
+void VulkanContext::drawFrame(const Frame& frame) {
     size_t frameIndex = currentFrame;
 
     sync->waitForFrame(frameIndex);
@@ -339,21 +213,13 @@ void VulkanContext::drawFrame() {
         throw std::runtime_error("Failed to acquire swapchain image: " + std::to_string(result));
     }
     sync->waitForImage(imageIndex);
-    float elapsedTime = timer->getTimeSinceStart();
-    float angle = glm::radians(elapsedTime * 45.0f); // 45 degrees/sec
-
-    // Update uniform buffer (MVP)
-    MVP mvp{};
-    mvp.model = glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0.0f, 1.0f, 0.0f))
-        * previewTransform;
-    mvp.view = camera->getViewMatrix();
-    mvp.proj = camera->getProjectionMatrix();
+    const MVP mvp{frame.model, frame.camera.getViewMatrix(), frame.camera.getProjectionMatrix()};
     uniformBuffers[frameIndex]->copyData(&mvp, sizeof(MVP));
 
     command->recordCommandBuffer(
         imageIndex,
-        mesh.get(),
-        camera,
+        &frame.mesh,
+        &frame.camera,
         pipeline->getLayout(),
         descriptorSets[frameIndex]
     );
@@ -412,14 +278,11 @@ void VulkanContext::cleanup() {
         ImGui::DestroyContext();
     }
     delete command;
-    mesh.reset();
     if (descriptorPool) vkDestroyDescriptorPool(device->getDevice(), descriptorPool, nullptr);
     for (auto buf : uniformBuffers) {
         delete buf;
     }
 
-    delete camera;
-    delete timer;
     delete sync;
     delete pipeline;
     delete framebuffer;

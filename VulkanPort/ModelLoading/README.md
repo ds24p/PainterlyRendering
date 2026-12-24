@@ -2,6 +2,8 @@
 
 The loader uses [TinyObjLoader v2.0.0rc13](https://github.com/tinyobjloader/tinyobjloader/tree/2945a967c5303b2c8c14174117c45f3302591150), pinned in CMake to commit `2945a967c5303b2c8c14174117c45f3302591150`. The upstream source is [MIT licensed](https://github.com/tinyobjloader/tinyobjloader/blob/2945a967c5303b2c8c14174117c45f3302591150/LICENSE). CMake FetchContent builds its double-precision library target. The public CPU model uses float32 attributes and uint32 indices without including TinyObjLoader or Vulkan headers.
 
+The tests use [Catch2 v3.8.1](https://github.com/catchorg/Catch2/tree/2b60af89e23d28eefc081bc930831ee9d45ea58b), pinned to commit `2b60af89e23d28eefc081bc930831ee9d45ea58b` under the [Boost Software License 1.0](https://github.com/catchorg/Catch2/blob/2b60af89e23d28eefc081bc930831ee9d45ea58b/LICENSE.txt). CMake fetches it only with `BUILD_TESTING=ON` and links `Catch2::Catch2WithMain` only into the test executable. The eight `obj-<model>` CTest entries and `obj-fixtures` each select the corresponding Catch2 case.
+
 ## Windows build and test
 
 Run from the repository root with Git, CMake 3.20 or newer, and Visual Studio C++ desktop build tools. CPU-only configuration needs no Vulkan SDK, GLFW, GPU, or shader compiler.
@@ -13,15 +15,22 @@ cmake --build VulkanPort/build/model-loading --config Release
 ctest --test-dir VulkanPort/build/model-loading -C Release --verbose
 ```
 
-For an offline configuration, use a local checkout of the pinned source. Prepare the checkout on a machine that can reach GitHub, then copy it to the offline machine if needed.
+The configuration above fetches both pinned dependencies when local overrides are absent. For an offline configuration, prepare these checkouts on a machine with GitHub access, then copy them to the offline machine if needed.
 
 ```powershell
 git clone --branch v2.0.0rc13 --depth 1 https://github.com/tinyobjloader/tinyobjloader.git VulkanPort/build/deps/tinyobjloader-src
+git clone --branch v3.8.1 --depth 1 https://github.com/catchorg/Catch2.git VulkanPort/build/deps/catch2-src
 $tinyobjSource = (Resolve-Path VulkanPort/build/deps/tinyobjloader-src).Path
+$catchSource = (Resolve-Path VulkanPort/build/deps/catch2-src).Path
 if ((git -C $tinyobjSource rev-parse HEAD) -ne '2945a967c5303b2c8c14174117c45f3302591150') {
     throw 'TinyObjLoader checkout does not match the pinned commit'
 }
-cmake -S VulkanPort -B VulkanPort/build/model-loading -A x64 -DPAINTERLY_CPU_ONLY=ON -DBUILD_TESTING=ON "-DFETCHCONTENT_SOURCE_DIR_TINYOBJLOADER:PATH=$tinyobjSource"
+if ((git -C $catchSource rev-parse HEAD) -ne '2b60af89e23d28eefc081bc930831ee9d45ea58b') {
+    throw 'Catch2 checkout does not match the pinned commit'
+}
+cmake -S VulkanPort -B VulkanPort/build/model-loading -A x64 -DPAINTERLY_CPU_ONLY=ON -DBUILD_TESTING=ON `
+    "-DFETCHCONTENT_SOURCE_DIR_TINYOBJLOADER:PATH=$tinyobjSource" `
+    "-DFETCHCONTENT_SOURCE_DIR_CATCH2:PATH=$catchSource"
 cmake --build VulkanPort/build/model-loading --config Release
 ctest --test-dir VulkanPort/build/model-loading -C Release --verbose
 ```

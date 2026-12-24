@@ -10,12 +10,16 @@ target_include_directories(PainterlyModelLoading PUBLIC "${CMAKE_CURRENT_SOURCE_
 target_link_libraries(PainterlyModelLoading PRIVATE tinyobjloader_double)
 
 if(BUILD_TESTING)
+    FetchContent_Declare(Catch2
+        GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+        GIT_TAG 2b60af89e23d28eefc081bc930831ee9d45ea58b) # v3.8.1
+    FetchContent_MakeAvailable(Catch2)
     add_executable(PainterlyModelLoadingTests ObjModelTests.cpp)
-    target_link_libraries(PainterlyModelLoadingTests PRIVATE PainterlyModelLoading)
+    target_compile_definitions(PainterlyModelLoadingTests PRIVATE
+        OBJ_TEST_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../models")
+    target_link_libraries(PainterlyModelLoadingTests PRIVATE PainterlyModelLoading Catch2::Catch2WithMain)
     foreach(model android bunny lamp pool quad sphere teapot watertower)
-        add_test(NAME obj-${model}
-            COMMAND PainterlyModelLoadingTests "${CMAKE_CURRENT_SOURCE_DIR}/../models/${model}.obj")
+        add_test(NAME obj-${model} COMMAND PainterlyModelLoadingTests "obj-${model}")
     endforeach()
-    add_test(NAME obj-fixtures
-        COMMAND PainterlyModelLoadingTests --fixtures "${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME obj-fixtures COMMAND PainterlyModelLoadingTests obj-fixtures)
 endif()

@@ -1,10 +1,80 @@
 #include "External/VkTemplate/VulkanContext.hpp"
-#include "External/VkTemplate/ObjPreview.hpp"
+#include "Scene.hpp"
+#include "Settings/ParametersController.hpp"
+#include <imgui.h>
 
 #include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <string_view>
+#include <unordered_map>
+
+namespace {
+
+constexpr const char* geometries[] = {"sphere", "bunny", "teapot", "quad"};
+
+const char* drawSettings(painterly::ParametersController& settings,
+                         const std::string& geometryError, const std::string& deviceName) {
+    ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(500.0f, 680.0f), ImGuiCond_Always);
+    ImGui::Begin("Painterly settings");
+
+    const char* requestedGeometry = nullptr;
+    if (ImGui::BeginCombo("Geometry", settings.geometry.c_str())) {
+        for (const char* geometry : geometries) {
+            const bool active = settings.geometry == geometry;
+            if (ImGui::Selectable(geometry, active) && !active) requestedGeometry = geometry;
+            if (active) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::Selectable("bounce (simulation unavailable)", false, ImGuiSelectableFlags_Disabled);
+        ImGui::EndCombo();
+    }
+    if (!geometryError.empty()) ImGui::TextWrapped("%s", geometryError.c_str());
+    ImGui::SliderFloat("Border", &settings.borderSize, 0.0f, 0.25f);
+    ImGui::SliderFloat("Ambient", &settings.ambient, 0.0f, 1.0f);
+
+    for (size_t i = 0; i < settings.layers.size(); ++i) {
+        auto& layer = settings.layers[i];
+        const std::string label = "Layer " + std::to_string(i + 1);
+        if (ImGui::TreeNode(label.c_str())) {
+            ImGui::Checkbox("Enabled", &layer.enabled);
+            ImGui::SliderInt("Stroke count", &layer.strokeCount, 0, 15000);
+            ImGui::SliderFloat("Stroke size", &layer.strokeSize, 0.04f, 0.4f);
+            ImGui::Checkbox("Rotate strokes", &layer.enableRotation);
+            ImGui::SliderFloat("Curve", &layer.curveFactor, 0.0f, 2.0f);
+            ImGui::SliderFloat2("Hue range", layer.hue.data(), 0.0f, 1.0f);
+            ImGui::SliderFloat2("Saturation range", layer.saturation.data(), 0.0f, 1.0f);
+            ImGui::SliderFloat2("Luminance range", layer.luminance.data(), 0.0f, 1.0f);
+            ImGui::SliderFloat("Specular amount", &layer.specularIntensity, 0.0f, 10.0f);
+            ImGui::SliderFloat("Specular power", &layer.specularPower, 0.0f, 10.0f);
+            ImGui::SliderFloat("Specular minimum", &layer.specularMin, 0.0f, 10.0f);
+            ImGui::SliderFloat("Specular fade", &layer.specularFadeIn, 0.0f, 5.0f);
+            ImGui::TreePop();
+        }
+    }
+
+    for (size_t i = 0; i < settings.lights.size(); ++i) {
+        auto& light = settings.lights[i];
+        const std::string label = "Light " + std::to_string(i + 1);
+        if (ImGui::TreeNode(label.c_str())) {
+            ImGui::Checkbox("Enabled", &light.enabled);
+            ImGui::SliderFloat("Latitude", &light.latitudeDegrees, -90.0f, 90.0f);
+            ImGui::SliderFloat("Longitude", &light.longitudeDegrees, -180.0f, 180.0f);
+            ImGui::SliderFloat("Hue", &light.hue, 0.0f, 1.0f);
+            ImGui::SliderFloat("Saturation", &light.saturation, 0.0f, 1.0f);
+            ImGui::SliderFloat("Luminance", &light.luminance, 0.0f, 5.0f);
+            ImGui::TreePop();
+        }
+    }
+
+    ImGui::TextWrapped("The preview uses only the Geometry setting.");
+    ImGui::Separator();
+    ImGui::Text("Running on: %s", deviceName.c_str());
+    ImGui::End();
+    return requestedGeometry;
+}
+
+} // namespace
 
 int main(int argc, char** argv) {
     if (argc != 1 && (argc != 3 || std::string_view(argv[1]) != "--model")) {
@@ -12,16 +82,52 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
     try {
-        std::optional<MeshData> preview;
-        std::string title = "Rotating Vulkan Cube";
-        if (argc == 3) {
-            const std::filesystem::path path(argv[2]);
-            preview = loadObjPreview(path);
-            title = "Vulkan OBJ Preview - " + path.filename().string();
+        constexpr uint32_t width = 1280, height = 720;
+        const bool startupObj = argc == 3;
+        const auto startupPath = startupObj ? std::optional(std::filesystem::path(argv[2])) : std::nullopt;
+        const std::string title = startupObj
+            ? "Vulkan OBJ Preview - " + startupPath->filename().string()
+            : "Rotating Vulkan Cube";
+        VulkanContext renderer(width, height, title.c_str());
+        // Construct owners after the renderer so buffers are freed before the device.
+        std::unordered_map<std::string, GameObject> objects;
+        for (const char* name : geometries) {
+            objects.try_emplace(name, std::filesystem::path(VULKAN_MODEL_PREVIEW_DIR) /
+                (std::string(name) + ".obj"));
         }
-        VulkanContext app(1280, 720, title.c_str(), std::nullopt, preview ? &*preview : nullptr);
-        preview.reset();
-        app.run();
+        painterly::ParametersController settings;
+        settings.geometry = startupObj ? "Startup OBJ" : "Cube";
+        auto& initial = objects.try_emplace(settings.geometry, startupPath).first->second;
+        initial.load(renderer.getDevice(), renderer.getPhysicalDevice());
+        std::cout << "Uploaded " << initial.mesh().getVertexCount() << " vertices and "
+                  << initial.mesh().getIndexCount() << " indices (UVs "
+                  << (initial.mesh().hasUVs() ? "present" : "absent") << ").\n";
+        Scene scene(static_cast<float>(width) / height, initial);
+        std::string geometryError;
+        const auto activateGeometry = [&](const char* geometry) {
+            try {
+                std::string selected(geometry);
+                const auto previewTitle = "Vulkan OBJ Preview - " + selected + ".obj";
+                auto& object = objects.at(selected);
+                object.load(renderer.getDevice(), renderer.getPhysicalDevice());
+                renderer.waitIdle();
+                scene.activate(object);
+                settings.geometry.swap(selected);
+                renderer.setWindowTitle(previewTitle.c_str());
+                geometryError.clear();
+                std::cout << "Displaying " << settings.geometry << ": " << scene.mesh().getVertexCount()
+                          << " vertices, " << scene.mesh().getIndexCount() << " indices" << std::endl;
+            } catch (const std::exception& error) {
+                geometryError = std::string("Could not display ") + geometry + ": " + error.what();
+                std::cerr << geometryError << '\n';
+            }
+        };
+        renderer.run([&]() {
+            if (const char* requested = drawSettings(settings, geometryError, renderer.getDeviceName())) {
+                activateGeometry(requested);
+            }
+            return VulkanContext::Frame{scene.mesh(), scene.camera(), scene.modelMatrix()};
+        });
     } catch (const std::exception& error) {
         std::cerr << "VulkanPort: " << error.what() << '\n';
         return EXIT_FAILURE;
