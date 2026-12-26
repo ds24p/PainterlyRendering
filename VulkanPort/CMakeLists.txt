@@ -88,6 +88,14 @@ target_compile_definitions(VulkanPort PRIVATE VULKAN_MODEL_PREVIEW_DIR="${MODEL_
 add_dependencies(VulkanPort VulkanPortShaders)
 target_link_libraries(VulkanPort PRIVATE VkTemplateCore PainterlyModelLoading)
 
+option(PAINTERLY_LIGHTING_CHECK "Build the standalone Vulkan lighting verification" OFF)
+if(PAINTERLY_LIGHTING_CHECK)
+    if(NOT BUILD_TESTING)
+        message(FATAL_ERROR "PAINTERLY_LIGHTING_CHECK requires BUILD_TESTING")
+    endif()
+    add_subdirectory(tests)
+endif()
+
 if(MSVC)
     target_compile_options(VulkanPort PRIVATE /W4 /permissive-)
     target_compile_options(VkTemplateCore PRIVATE /W4 /permissive-)

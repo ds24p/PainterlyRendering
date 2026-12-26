@@ -58,6 +58,34 @@ cmake --build VulkanPort/build/gpu-model-preview --config Release
 ctest --test-dir VulkanPort/build/gpu-model-preview -C Release --output-on-failure
 ```
 
+### Standalone lighting verification
+
+With the SDK's `slangc` and the existing Node.js installation on PATH, use the
+same dependency configuration as the preview and enable the lighting check.
+The test uses the project's pinned Catch2 and needs a Vulkan 1.2 compute device.
+
+```powershell
+cmake -S VulkanPort -B VulkanPort/build/gpu-model-preview -DBUILD_TESTING=ON -DPAINTERLY_LIGHTING_CHECK=ON
+cmake --build VulkanPort/build/gpu-model-preview --config Release
+& .\VulkanPort\build\gpu-model-preview\tests\Release\PainterlyLightingTests.exe '[lighting]'
+```
+
+The check compiles the original GLSL lighting functions and the Slang port to
+SPIR-V, then dispatches both on the same inputs. It compares diffuse, specular,
+summed lighting and tinted stroke RGB, including all 500 saved sphere strokes.
+The absolute tolerance of `3e-5` allows float32 rounding differences across
+accumulation and the two compiler paths for normalization, reflection and
+power. Analytic cases independently check direction, color and camera response.
+Off-axis reflection cases change specular intensity and power independently and
+check each result against both the original GLSL and its expected red value.
+
+The Vulkan interactive ambient setting stays at `0.2`, and the deterministic
+`sphere-v1` ambient stays black. WebGL starts with black ambient even though its
+slider shows `0.2`. The slider fires its initial callback before the scene
+handler is registered, so the ambient is only applied after the control changes.
+Before integrating the stroke pass, the team will decide whether Vulkan should
+reproduce that startup behavior or apply its current setting immediately.
+
 ### Launch
 
 Close each window before launching the next preview. To enable the SDK validation layer for these launches, first confirm that `vulkaninfo --summary` lists `VK_LAYER_KHRONOS_validation`.
