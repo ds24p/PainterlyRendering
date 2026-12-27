@@ -35,3 +35,18 @@ See [README.md](README.md) for setup commands and
 - Identify unavailable model, usage or cost information explicitly.
 - Keep `.agent-logs/` and `.m1-private/` local and Git-ignored; do not force-add them.
 - Do not publish raw transcripts without explicit approval and a sensitive-information review.
+
+## Modification Scope and Human Approval
+
+- Modify only files strictly necessary for the assigned task. Prefer modular implementations and respect existing architectural boundaries.
+- Before modifying any existing file, specify its path, the proposed changes, their necessity, and potential impact. Wait for explicit user approval.
+- Never modify `VulkanContext.cpp` or `VulkanContext.hpp` without explicit, file-specific approval.
+- Do not perform unrelated bug fixes, refactoring, or architectural changes without prior approval.
+- Task approval does not imply approval of individual file modifications. If approval is not granted, leave the affected files unchanged.
+
+## Architecture and Testing
+
+- Keep VulkanContext independent of application-specific logic, mesh ownership, and scene management.
+- Follow RAII principles and avoid raw pointers unless explicitly justified.
+- Use Catch2 for C++ unit tests instead of custom testing frameworks.
+- Discuss architectural decisions with the user before implementation.
