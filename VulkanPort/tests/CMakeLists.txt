@@ -1,4 +1,3 @@
-find_program(SLANGC_EXECUTABLE NAMES slangc REQUIRED)
 find_program(NODE_EXECUTABLE NAMES node REQUIRED)
 
 set(STROKE_SHADER "${PROJECT_SOURCE_DIR}/../assets/shader/stroke.vs.glsl")

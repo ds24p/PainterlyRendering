@@ -15,8 +15,8 @@ struct MVP {
 };
 
 VulkanContext::VulkanContext(uint32_t w, uint32_t h, const char* t,
-    std::optional<std::string> preferredDeviceName)
-    : width(w), height(h), title(t) {
+    std::optional<std::string> preferredDeviceName, VkDeviceSize uniformSize)
+    : width(w), height(h), title(t), uniformSize(uniformSize ? uniformSize : sizeof(MVP)) {
     try {
         init(preferredDeviceName);
     } catch (...) {
@@ -57,7 +57,7 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
     );
 
     // Create Uniform Buffers
-    VkDeviceSize bufferSize = sizeof(MVP);
+    const VkDeviceSize bufferSize = uniformSize;
     uniformBuffers.resize(MAX_FRAMES_IN_FLIGHT);
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
         uniformBuffers[i] = new VulkanBuffer(
@@ -190,6 +190,10 @@ void VulkanContext::initImGui() {
 }
 
 void VulkanContext::drawFrame(const Frame& frame) {
+    const auto size = frame.uniforms.empty() ? sizeof(MVP) : frame.uniforms.size_bytes();
+    if (size != uniformSize) {
+        throw std::invalid_argument("Frame uniform size does not match the uniform buffer");
+    }
     size_t frameIndex = currentFrame;
 
     sync->waitForFrame(frameIndex);
@@ -213,8 +217,12 @@ void VulkanContext::drawFrame(const Frame& frame) {
         throw std::runtime_error("Failed to acquire swapchain image: " + std::to_string(result));
     }
     sync->waitForImage(imageIndex);
-    const MVP mvp{frame.model, frame.camera.getViewMatrix(), frame.camera.getProjectionMatrix()};
-    uniformBuffers[frameIndex]->copyData(&mvp, sizeof(MVP));
+    if (frame.uniforms.empty()) {
+        const MVP mvp{frame.model, frame.camera.getViewMatrix(), frame.camera.getProjectionMatrix()};
+        uniformBuffers[frameIndex]->copyData(&mvp, sizeof(MVP));
+    } else {
+        uniformBuffers[frameIndex]->copyData(frame.uniforms.data(), size);
+    }
 
     command->recordCommandBuffer(
         imageIndex,

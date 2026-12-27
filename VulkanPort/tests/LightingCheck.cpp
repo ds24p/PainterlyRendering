@@ -1,4 +1,5 @@
 #include "Lighting.hpp"
+#include "PreviewUniforms.hpp"
 #include "VulkanBuffer.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -152,6 +153,24 @@ std::vector<Result> runShader(const char* path, const std::vector<Sample>& sampl
 }
 
 } // namespace
+
+TEST_CASE("preview uniforms pack the current lighting settings", "[lighting]") {
+    ParametersController settings;
+    settings.ambient = 0.125f;
+    settings.lights.front() = {0, 0, 0, 1, 2, true};
+    settings.layers.front().specularIntensity = 0.75f;
+    settings.layers.front().specularPower = 12.0f;
+    const glm::mat4 model(1.0f), view(2.0f), projection(3.0f);
+    const auto uniforms = makePreviewUniforms(model, view, projection, {-0.45f, 0.0f, 3.0f}, settings);
+    REQUIRE(uniforms.model == model);
+    REQUIRE(uniforms.view == view);
+    REQUIRE(uniforms.projection == projection);
+    REQUIRE(uniforms.ambient == glm::vec4(0.125f, 0.125f, 0.125f, 0.0f));
+    REQUIRE(uniforms.cameraPosition == glm::vec4(-0.45f, 0.0f, 3.0f, 0.0f));
+    REQUIRE(uniforms.specular == glm::vec4(0.75f, 12.0f, 0.0f, 0.0f));
+    REQUIRE(glm::length(uniforms.directional[6].directionToLight - glm::vec4(1, 0, 0, 0)) < 1e-6f);
+    REQUIRE(uniforms.directional[6].weightedColor == glm::vec4(2, 0, 0, 0));
+}
 
 TEST_CASE("lighting matches original GLSL on Vulkan", "[lighting]") {
     ParametersController settings;

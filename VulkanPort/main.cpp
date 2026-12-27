@@ -1,4 +1,5 @@
 #include "External/VkTemplate/VulkanContext.hpp"
+#include "PreviewUniforms.hpp"
 #include "Scene.hpp"
 #include "Settings/ParametersController.hpp"
 #include <imgui.h>
@@ -67,7 +68,7 @@ const char* drawSettings(painterly::ParametersController& settings,
         }
     }
 
-    ImGui::TextWrapped("The preview uses only the Geometry setting.");
+    ImGui::TextWrapped("OBJ preview uses Ambient, Lights, and Layer 1 specular amount and power.");
     ImGui::Separator();
     ImGui::Text("Running on: %s", deviceName.c_str());
     ImGui::End();
@@ -88,7 +89,7 @@ int main(int argc, char** argv) {
         const std::string title = startupObj
             ? "Vulkan OBJ Preview - " + startupPath->filename().string()
             : "Rotating Vulkan Cube";
-        VulkanContext renderer(width, height, title.c_str());
+        VulkanContext renderer(width, height, title.c_str(), std::nullopt, sizeof(painterly::PreviewUniforms));
         // Construct owners after the renderer so buffers are freed before the device.
         std::unordered_map<std::string, GameObject> objects;
         for (const char* name : geometries) {
@@ -122,11 +123,16 @@ int main(int argc, char** argv) {
                 std::cerr << geometryError << '\n';
             }
         };
+        painterly::PreviewUniforms uniforms{};
         renderer.run([&]() {
             if (const char* requested = drawSettings(settings, geometryError, renderer.getDeviceName())) {
                 activateGeometry(requested);
             }
-            return VulkanContext::Frame{scene.mesh(), scene.camera(), scene.modelMatrix()};
+            const auto model = scene.modelMatrix();
+            auto& camera = scene.camera();
+            uniforms = painterly::makePreviewUniforms(model, camera.getViewMatrix(),
+                camera.getProjectionMatrix(), camera.getPosition(), settings);
+            return VulkanContext::Frame{scene.mesh(), camera, model, std::as_bytes(std::span{&uniforms, 1})};
         });
     } catch (const std::exception& error) {
         std::cerr << "VulkanPort: " << error.what() << '\n';
