@@ -184,7 +184,8 @@ MeshData ParticleSystem::renderMeshData() const {
             const std::uint32_t base = static_cast<std::uint32_t>(result.vertices.size());
             const auto appendVertex = [&](const glm::vec2& uv) {
                 result.vertices.push_back({particle.position, particle.color, normal, uv,
-                    textureIndex, layer.settings.strokeSize});
+                    textureIndex, layer.settings.strokeSize, layer.settings.curveFactor,
+                    layer.settings.enableRotation ? 1.0f : 0.0f});
             };
             appendVertex({0.0f, 0.0f});
             appendVertex({1.0f, 0.0f});

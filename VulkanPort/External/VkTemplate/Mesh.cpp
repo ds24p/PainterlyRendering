@@ -25,6 +25,8 @@ std::vector<VkVertexInputAttributeDescription> Vertex::getAttributeDescriptions(
         {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)},
         {4, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, textureIndex)},
         {5, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, strokeSize)},
+        {6, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, curveFactor)},
+        {7, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, enableRotation)},
     };
 }
 

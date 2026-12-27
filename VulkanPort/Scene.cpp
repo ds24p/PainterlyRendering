@@ -13,6 +13,7 @@ bool sameParticleSettings(const painterly::StrokeLayerSettings& left,
     const painterly::StrokeLayerSettings& right) {
     return left.enabled == right.enabled && left.strokeCount == right.strokeCount &&
         left.strokeSize == right.strokeSize && left.strokeTexture == right.strokeTexture &&
+        left.curveFactor == right.curveFactor && left.enableRotation == right.enableRotation &&
         left.hue == right.hue &&
         left.saturation == right.saturation && left.luminance == right.luminance;
 }
