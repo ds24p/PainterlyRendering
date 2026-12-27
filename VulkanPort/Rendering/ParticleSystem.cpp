@@ -161,4 +161,42 @@ ParticleSystem::ParticleSystem(const MeshData& sourceMesh,
     }
 }
 
+MeshData ParticleSystem::renderMeshData() const {
+    MeshData result;
+    std::size_t visibleParticleCount = 0;
+    for (const auto& layer : layers_) {
+        if (layer.settings.enabled) visibleParticleCount += layer.particles.size();
+    }
+    result.vertices.reserve(visibleParticleCount * 4);
+    result.indices.reserve(visibleParticleCount * 6);
+
+    for (const auto& layer : layers_) {
+        if (!layer.settings.enabled || layer.particles.empty() || layer.settings.strokeSize <= 0.0f) continue;
+        const float halfLength = layer.settings.strokeSize * 0.75f;
+        const float halfWidth = layer.settings.strokeSize * 0.22f;
+        for (const auto& particle : layer.particles) {
+            const glm::vec3 normal = glm::normalize(particle.normal);
+            const glm::vec3 reference = std::abs(normal.y) < 0.9f
+                ? glm::vec3(0.0f, 1.0f, 0.0f)
+                : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 tangent = glm::normalize(glm::cross(reference, normal));
+            const glm::vec3 bitangent = glm::normalize(glm::cross(normal, tangent));
+            const glm::vec3 longAxis = tangent * halfLength;
+            const glm::vec3 shortAxis = bitangent * halfWidth;
+            const std::uint32_t base = static_cast<std::uint32_t>(result.vertices.size());
+            const auto appendVertex = [&](const glm::vec3& position) {
+                result.vertices.push_back({position, particle.color, normal, glm::vec2(0.0f)});
+            };
+            appendVertex(particle.position - longAxis - shortAxis);
+            appendVertex(particle.position + longAxis - shortAxis);
+            appendVertex(particle.position + longAxis + shortAxis);
+            appendVertex(particle.position - longAxis + shortAxis);
+            result.indices.insert(result.indices.end(), {
+                base, base + 1, base + 2, base, base + 2, base + 3
+            });
+        }
+    }
+    return result;
+}
+
 } // namespace painterly

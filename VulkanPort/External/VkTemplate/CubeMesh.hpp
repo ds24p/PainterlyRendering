@@ -5,4 +5,5 @@
 class CubeMesh : public Mesh {
 public:
     CubeMesh(VkDevice device, VkPhysicalDevice physicalDevice);
+    static const MeshData& data();
 };

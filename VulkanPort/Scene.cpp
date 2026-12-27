@@ -7,16 +7,29 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <utility>
 
+namespace {
+
+bool sameParticleSettings(const painterly::StrokeLayerSettings& left,
+    const painterly::StrokeLayerSettings& right) {
+    return left.enabled == right.enabled && left.strokeCount == right.strokeCount &&
+        left.strokeSize == right.strokeSize && left.hue == right.hue &&
+        left.saturation == right.saturation && left.luminance == right.luminance;
+}
+
+} // namespace
+
 GameObject::GameObject(std::optional<std::filesystem::path> path) : path(std::move(path)) {}
 
 void GameObject::load(VkDevice device, VkPhysicalDevice physicalDevice) {
     if (gpuMesh) return;
     if (!path) {
         gpuMesh = std::make_unique<CubeMesh>(device, physicalDevice);
+        sourceMeshData = CubeMesh::data();
         return;
     }
 
     const auto data = loadObjPreview(*path);
+    sourceMeshData = data;
     auto candidate = std::make_unique<Mesh>(device, physicalDevice,
         data.vertices, data.indices, data.hasUVs);
     glm::dvec3 minimum(data.vertices.front().position);
@@ -30,6 +43,33 @@ void GameObject::load(VkDevice device, VkPhysicalDevice physicalDevice) {
     const auto framing = glm::translate(glm::dmat4(1.0), -center * scale);
     previewTransform = glm::mat4(glm::scale(framing, glm::dvec3(scale)));
     gpuMesh = std::move(candidate);
+}
+
+bool GameObject::particleSettingsChanged(
+    const std::vector<painterly::StrokeLayerSettings>& settings) const {
+    if (!hasParticleSettings || particleSettings.size() != settings.size()) return true;
+    for (std::size_t i = 0; i < settings.size(); ++i) {
+        if (!sameParticleSettings(particleSettings[i], settings[i])) return true;
+    }
+    return false;
+}
+
+void GameObject::updateParticles(VkDevice device,
+    VkPhysicalDevice physicalDevice,
+    const std::vector<painterly::StrokeLayerSettings>& settings,
+    std::uint32_t randomSeed) {
+    if (!gpuMesh) throw std::logic_error("Load the scene object before generating particles");
+    auto candidateSystem = std::make_unique<painterly::ParticleSystem>(sourceMeshData, settings, randomSeed);
+    auto renderData = candidateSystem->renderMeshData();
+    std::unique_ptr<Mesh> candidateMesh;
+    if (!renderData.vertices.empty()) {
+        candidateMesh = std::make_unique<Mesh>(device, physicalDevice,
+            renderData.vertices, renderData.indices, renderData.hasUVs);
+    }
+    particleSystem = std::move(candidateSystem);
+    particleMesh = std::move(candidateMesh);
+    particleSettings = settings;
+    hasParticleSettings = true;
 }
 
 Scene::Scene(float aspect, GameObject& initialObject)

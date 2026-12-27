@@ -29,6 +29,7 @@ public:
         std::uint32_t randomSeed);
 
     const std::vector<ParticleLayer>& layers() const { return layers_; }
+    MeshData renderMeshData() const;
     const glm::mat4& transform() const { return transform_; }
     void setTransform(const glm::mat4& transform) { transform_ = transform; }
 

@@ -5,14 +5,24 @@
 #include <imgui.h>
 
 #include <cstdlib>
+#include <cstdint>
 #include <exception>
 #include <iostream>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
 constexpr const char* geometries[] = {"sphere", "bunny", "teapot", "quad"};
+
+std::uint32_t stableSeed(std::string_view name) {
+    std::uint32_t seed = 2166136261u;
+    for (const unsigned char character : name) {
+        seed = (seed ^ character) * 16777619u;
+    }
+    return seed;
+}
 
 const char* drawSettings(painterly::ParametersController& settings,
                          const std::string& geometryError, const std::string& deviceName) {
@@ -100,9 +110,11 @@ int main(int argc, char** argv) {
         settings.geometry = startupObj ? "Startup OBJ" : "Cube";
         auto& initial = objects.try_emplace(settings.geometry, startupPath).first->second;
         initial.load(renderer.getDevice(), renderer.getPhysicalDevice());
-        std::cout << "Uploaded " << initial.mesh().getVertexCount() << " vertices and "
-                  << initial.mesh().getIndexCount() << " indices (UVs "
-                  << (initial.mesh().hasUVs() ? "present" : "absent") << ").\n";
+        initial.updateParticles(renderer.getDevice(), renderer.getPhysicalDevice(),
+            std::vector<painterly::StrokeLayerSettings>(settings.layers.begin(), settings.layers.end()),
+            stableSeed(settings.geometry));
+        std::cout << "Uploaded " << initial.renderMesh().getVertexCount() << " particle vertices and "
+                  << initial.renderMesh().getIndexCount() << " indices.\n";
         Scene scene(static_cast<float>(width) / height, initial);
         std::string geometryError;
         const auto activateGeometry = [&](const char* geometry) {
@@ -112,6 +124,9 @@ int main(int argc, char** argv) {
                 auto& object = objects.at(selected);
                 object.load(renderer.getDevice(), renderer.getPhysicalDevice());
                 renderer.waitIdle();
+                object.updateParticles(renderer.getDevice(), renderer.getPhysicalDevice(),
+                    std::vector<painterly::StrokeLayerSettings>(settings.layers.begin(), settings.layers.end()),
+                    stableSeed(selected));
                 scene.activate(object);
                 settings.geometry.swap(selected);
                 renderer.setWindowTitle(previewTitle.c_str());
@@ -127,6 +142,14 @@ int main(int argc, char** argv) {
         renderer.run([&]() {
             if (const char* requested = drawSettings(settings, geometryError, renderer.getDeviceName())) {
                 activateGeometry(requested);
+            }
+            auto& activeObject = objects.at(settings.geometry);
+            const std::vector<painterly::StrokeLayerSettings> layerSettings(
+                settings.layers.begin(), settings.layers.end());
+            if (activeObject.particleSettingsChanged(layerSettings)) {
+                renderer.waitIdle();
+                activeObject.updateParticles(renderer.getDevice(), renderer.getPhysicalDevice(),
+                    layerSettings, stableSeed(settings.geometry));
             }
             const auto model = scene.modelMatrix();
             auto& camera = scene.camera();
