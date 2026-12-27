@@ -241,7 +241,7 @@ with model-dependent framing and automatic model rotation.
 
 ## Current limits
 
-- The render pass has no depth attachment or depth test. Overlapping front-facing triangles can draw over nearer surfaces in submission order, especially on concave models. Single-sided models such as the quad can disappear during the back-facing part of a rotation.
+- The render pass uses a depth attachment and a less-than depth test so nearer surfaces occlude farther surfaces. Single-sided models such as the quad can still disappear during the back-facing part of a rotation.
 - The window can be resized, but the swapchain, framebuffers, and pipeline are not recreated after a resize or out-of-date swapchain.
 - Vulkan validation is opt-in. The Windows preview commands show how to enable the installed `VK_LAYER_KHRONOS_validation` for the launch.
 - ImGui's settings panel is fixed at 500×680 pixels and placed near the upper-left corner.

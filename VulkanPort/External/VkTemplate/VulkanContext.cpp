@@ -45,8 +45,9 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
     vkGetPhysicalDeviceProperties(device->getPhysicalDevice(), &physicalDeviceProperties);
     deviceName = physicalDeviceProperties.deviceName;
     swapchain = new VulkanSwapchain(device->getPhysicalDevice(), device->getDevice(), vulkanWindow->getSurface(), width, height);
-    renderPass = new VulkanRenderPass(device->getDevice(), swapchain->getImageFormat());
-    framebuffer = new VulkanFramebuffer(device->getDevice(), renderPass->get(), swapchain->getImageViews(), swapchain->getExtent());
+    renderPass = new VulkanRenderPass(device->getDevice(), device->getPhysicalDevice(), swapchain->getImageFormat());
+    framebuffer = new VulkanFramebuffer(device->getDevice(), device->getPhysicalDevice(), renderPass->get(),
+    swapchain->getImageViews(), swapchain->getExtent(), renderPass->getDepthFormat());
 
     pipeline = new VulkanPipeline(
         device->getDevice(),
