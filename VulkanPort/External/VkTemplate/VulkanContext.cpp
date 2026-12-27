@@ -54,6 +54,11 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
             device->getGraphicsQueueFamilyIndex(), texturePath));
     }
     swapchain = new VulkanSwapchain(device->getPhysicalDevice(), device->getDevice(), vulkanWindow->getSurface(), width, height);
+    positionTargets.reserve(MAX_FRAMES_IN_FLIGHT);
+    for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+        positionTargets.push_back(std::make_unique<CameraPositionTarget>(device->getDevice(),
+            device->getPhysicalDevice(), swapchain->getExtent()));
+    }
     renderPass = new VulkanRenderPass(device->getDevice(), device->getPhysicalDevice(), swapchain->getImageFormat());
     framebuffer = new VulkanFramebuffer(device->getDevice(), device->getPhysicalDevice(), renderPass->get(),
     swapchain->getImageViews(), swapchain->getExtent(), renderPass->getDepthFormat());
@@ -65,6 +70,14 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
         std::string(VULKAN_CUBE_SHADER_DIR) + "/vert.spv",
         std::string(VULKAN_CUBE_SHADER_DIR) + "/frag.spv"
     );
+    strokePipeline = new VulkanPipeline(device->getDevice(), swapchain->getExtent(),
+        renderPass->get(), std::string(VULKAN_CUBE_SHADER_DIR) + "/vert.spv",
+        std::string(VULKAN_CUBE_SHADER_DIR) + "/frag.spv", VulkanPipelineMode::Strokes);
+    positionPipeline = new VulkanPipeline(device->getDevice(), swapchain->getExtent(),
+        positionTargets.front()->renderPass(),
+        std::string(VULKAN_CUBE_SHADER_DIR) + "/camera-position.vert.spv",
+        std::string(VULKAN_CUBE_SHADER_DIR) + "/camera-position.frag.spv",
+        VulkanPipelineMode::CameraPosition);
 
     // Create Uniform Buffers
     const VkDeviceSize bufferSize = uniformSize;
@@ -83,7 +96,7 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
     const VkDescriptorPoolSize poolSizes[] = {
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)},
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT * brushTextures.size())}
+            static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT * (brushTextures.size() + 1))}
     };
 
     VkDescriptorPoolCreateInfo poolInfo{};
@@ -121,7 +134,8 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
         for (std::size_t brush = 0; brush < brushTextures.size(); ++brush) {
             imageInfos[brush] = brushTextures[brush]->descriptorInfo();
         }
-        VkWriteDescriptorSet descriptorWrites[2]{};
+        const auto positionImageInfo = positionTargets[i]->descriptorInfo();
+        VkWriteDescriptorSet descriptorWrites[3]{};
         descriptorWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         descriptorWrites[0].dstSet = descriptorSets[i];
         descriptorWrites[0].dstBinding = 0;
@@ -134,7 +148,13 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
         descriptorWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         descriptorWrites[1].descriptorCount = static_cast<uint32_t>(imageInfos.size());
         descriptorWrites[1].pImageInfo = imageInfos.data();
-        vkUpdateDescriptorSets(device->getDevice(), 2, descriptorWrites, 0, nullptr);
+        descriptorWrites[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        descriptorWrites[2].dstSet = descriptorSets[i];
+        descriptorWrites[2].dstBinding = 2;
+        descriptorWrites[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descriptorWrites[2].descriptorCount = 1;
+        descriptorWrites[2].pImageInfo = &positionImageInfo;
+        vkUpdateDescriptorSets(device->getDevice(), 3, descriptorWrites, 0, nullptr);
     }
 
     command = new VulkanCommand(
@@ -246,9 +266,13 @@ void VulkanContext::drawFrame(const Frame& frame) {
 
     command->recordCommandBuffer(
         imageIndex,
-        &frame.mesh,
-        &frame.camera,
-        pipeline->getLayout(),
+        frame.sourceMesh,
+        frame.renderMesh,
+        frame.usesParticleMesh,
+        *positionTargets[frameIndex],
+        positionPipeline->get(), positionPipeline->getLayout(),
+        pipeline->get(), pipeline->getLayout(),
+        strokePipeline->get(), strokePipeline->getLayout(),
         descriptorSets[frameIndex]
     );
 
@@ -308,12 +332,15 @@ void VulkanContext::cleanup() {
     delete command;
     if (descriptorPool) vkDestroyDescriptorPool(device->getDevice(), descriptorPool, nullptr);
     brushTextures.clear();
+    delete positionPipeline;
+    delete strokePipeline;
+    delete pipeline;
+    positionTargets.clear();
     for (auto buf : uniformBuffers) {
         delete buf;
     }
 
     delete sync;
-    delete pipeline;
     delete framebuffer;
     delete renderPass;
     delete swapchain;

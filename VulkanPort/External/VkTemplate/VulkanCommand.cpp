@@ -54,9 +54,16 @@ VkCommandBuffer VulkanCommand::getCommandBuffer(uint32_t index) const {
 
 void VulkanCommand::recordCommandBuffer(
     uint32_t imageIndex,
-    Mesh* mesh,
-    Camera* camera,
-    VkPipelineLayout pipelineLayout,
+    Mesh& sourceMesh,
+    Mesh& renderMesh,
+    bool usesParticleMesh,
+    CameraPositionTarget& positionTarget,
+    VkPipeline positionPipeline,
+    VkPipelineLayout positionLayout,
+    VkPipeline opaquePipeline,
+    VkPipelineLayout opaqueLayout,
+    VkPipeline strokePipeline,
+    VkPipelineLayout strokeLayout,
     VkDescriptorSet descriptorSet)
 {
     VkCommandBuffer cmd = commandBuffers[imageIndex];
@@ -74,7 +81,25 @@ void VulkanCommand::recordCommandBuffer(
         throw std::runtime_error("Failed to begin recording command buffer!");
     }
 
-    // --- Begin render pass ---
+    VkClearValue positionClearValues[2]{};
+    positionClearValues[0].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+    positionClearValues[1].depthStencil = {1.0f, 0};
+    VkRenderPassBeginInfo positionPassInfo{};
+    positionPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    positionPassInfo.renderPass = positionTarget.renderPass();
+    positionPassInfo.framebuffer = positionTarget.framebuffer();
+    positionPassInfo.renderArea.extent = positionTarget.extent();
+    positionPassInfo.clearValueCount = 2;
+    positionPassInfo.pClearValues = positionClearValues;
+    vkCmdBeginRenderPass(cmd, &positionPassInfo, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, positionPipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, positionLayout,
+        0, 1, &descriptorSet, 0, nullptr);
+    sourceMesh.bind(cmd);
+    sourceMesh.draw(cmd);
+    vkCmdEndRenderPass(cmd);
+
+    // --- Begin final color render pass ---
     VkRenderPassBeginInfo renderPassInfo{};
     renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     renderPassInfo.renderPass = renderPass;
@@ -91,13 +116,15 @@ void VulkanCommand::recordCommandBuffer(
     vkCmdBeginRenderPass(cmd, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
 
     // --- Bind the graphics pipeline ---
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    const auto selectedPipeline = usesParticleMesh ? strokePipeline : opaquePipeline;
+    const auto selectedLayout = usesParticleMesh ? strokeLayout : opaqueLayout;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, selectedPipeline);
 
     // --- Bind the descriptor set (for uniforms like MVP matrices) ---
     vkCmdBindDescriptorSets(
         cmd,
         VK_PIPELINE_BIND_POINT_GRAPHICS,
-        pipelineLayout,
+        selectedLayout,
         0,                  // firstSet
         1,                  // descriptorSetCount
         &descriptorSet,
@@ -105,8 +132,8 @@ void VulkanCommand::recordCommandBuffer(
     );
 
     // --- Bind mesh buffers (vertex + index) and issue draw command ---
-    mesh->bind(cmd);
-    mesh->draw(cmd);
+    renderMesh.bind(cmd);
+    renderMesh.draw(cmd);
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
 
     // --- End render pass and command buffer ---

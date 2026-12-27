@@ -57,8 +57,23 @@ add_custom_command(
         "${VK_TEMPLATE_DIR}/fragment.frag" -o "${SHADER_OUTPUT_DIR}/frag.spv"
     DEPENDS "${VK_TEMPLATE_DIR}/fragment.frag"
     VERBATIM)
+add_custom_command(
+    OUTPUT "${SHADER_OUTPUT_DIR}/camera-position.vert.spv"
+    COMMAND "${SLANGC_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera-position.vert.slang"
+        -entry main -target spirv -profile spirv_1_5 -matrix-layout-column-major -fp-mode precise
+        -o "${SHADER_OUTPUT_DIR}/camera-position.vert.spv"
+    DEPENDS shaders/camera-position.vert.slang
+    VERBATIM)
+add_custom_command(
+    OUTPUT "${SHADER_OUTPUT_DIR}/camera-position.frag.spv"
+    COMMAND "${SLANGC_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera-position.frag.slang"
+        -entry main -target spirv -profile spirv_1_5 -matrix-layout-column-major -fp-mode precise
+        -o "${SHADER_OUTPUT_DIR}/camera-position.frag.spv"
+    DEPENDS shaders/camera-position.frag.slang
+    VERBATIM)
 add_custom_target(VulkanPortShaders DEPENDS
-    "${SHADER_OUTPUT_DIR}/vert.spv" "${SHADER_OUTPUT_DIR}/frag.spv")
+    "${SHADER_OUTPUT_DIR}/vert.spv" "${SHADER_OUTPUT_DIR}/frag.spv"
+    "${SHADER_OUTPUT_DIR}/camera-position.vert.spv" "${SHADER_OUTPUT_DIR}/camera-position.frag.spv")
 
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp

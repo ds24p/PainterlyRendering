@@ -36,6 +36,8 @@ struct VertexOutput
     [[vk::location(3)]] float useBrushTexture : TEXCOORD2;
     [[vk::location(4)]] nointerpolation float2 strokeOrientation : TEXCOORD3;
     [[vk::location(5)]] nointerpolation float curveAmount : TEXCOORD4;
+    [[vk::location(6)]] nointerpolation float2 depthUV : TEXCOORD5;
+    [[vk::location(7)]] nointerpolation float strokeViewZ : TEXCOORD6;
 };
 
 float lightAmount(float3 position, float3 normal)
@@ -89,6 +91,9 @@ VertexOutput main(VertexInput input)
     float4 worldPosition = mul(uniforms.model, float4(input.position, 1.0));
     VertexOutput output;
     float4 clipPosition = mul(uniforms.projection, mul(uniforms.view, worldPosition));
+    float3 viewPosition = mul(uniforms.view, worldPosition).xyz;
+    output.depthUV = clipPosition.xy / clipPosition.w * 0.5 + 0.5;
+    output.strokeViewZ = viewPosition.z;
     output.strokeOrientation = float2(1.0, 0.0);
     output.curveAmount = 0.0;
     if (uniforms.specular.z > 0.5 && input.strokeSize > 0.0)

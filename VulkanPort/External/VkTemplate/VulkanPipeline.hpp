@@ -4,13 +4,16 @@
 #include <string>
 #include <vector>
 
+enum class VulkanPipelineMode { Opaque, Strokes, CameraPosition };
+
 class VulkanPipeline {
 public:
     VulkanPipeline(VkDevice device,
         VkExtent2D extent,
         VkRenderPass renderPass,
         const std::string& vertShaderPath,
-        const std::string& fragShaderPath);
+        const std::string& fragShaderPath,
+        VulkanPipelineMode mode = VulkanPipelineMode::Opaque);
 
     ~VulkanPipeline();
 
@@ -30,5 +33,6 @@ private:
     void createGraphicsPipeline(VkExtent2D extent,
         VkRenderPass renderPass,
         const std::string& vertShaderPath,
-        const std::string& fragShaderPath);
+        const std::string& fragShaderPath,
+        VulkanPipelineMode mode);
 };

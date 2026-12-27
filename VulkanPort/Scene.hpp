@@ -43,6 +43,7 @@ public:
     Scene(float aspect, GameObject& initialObject);
     void activate(GameObject& object);
     Mesh& mesh() const { return activeObject.get().renderMesh(); }
+    Mesh& sourceMesh() const { return activeObject.get().mesh(); }
     bool usesParticleMesh() const { return activeObject.get().usesParticleMesh(); }
     Camera& camera() { return previewCamera; }
     mat4 modelMatrix() const;

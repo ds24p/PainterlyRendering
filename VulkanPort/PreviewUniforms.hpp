@@ -56,7 +56,7 @@ inline PreviewUniforms makePreviewUniforms(const mat4& model, const mat4& view,
     PreviewUniforms uniforms{model, view, projection, vec4(lighting.ambient, 0.0f), {},
         vec4(cameraPosition, 0.0f), {layer.specularIntensity, layer.specularPower,
             useBrushTexture ? 1.0f : 0.0f, 0.0f},
-        vec4(viewportSize, 0.0f, 0.0f),
+        vec4(viewportSize, 0.6f, 0.0f),
         vec4(vec3(inverseView[0]), 0.0f), vec4(vec3(inverseView[1]), 0.0f)};
     for (std::size_t i = 0; i < lighting.directional.size(); ++i) {
         const auto& light = lighting.directional[i];

@@ -5,6 +5,7 @@
 
 #include "Mesh.hpp"
 #include "Camera.hpp"
+#include "CameraPositionTarget.hpp"
 
 class VulkanCommand {
 public:
@@ -21,8 +22,12 @@ public:
     VkCommandBuffer getCommandBuffer(uint32_t index) const;
 
     // ✅ Add per-frame recording
-    void recordCommandBuffer(uint32_t imageIndex, Mesh* mesh, Camera* camera,
-        VkPipelineLayout layout, VkDescriptorSet descriptorSet);
+    void recordCommandBuffer(uint32_t imageIndex, Mesh& sourceMesh, Mesh& renderMesh,
+        bool usesParticleMesh, CameraPositionTarget& positionTarget,
+        VkPipeline positionPipeline, VkPipelineLayout positionLayout,
+        VkPipeline opaquePipeline, VkPipelineLayout opaqueLayout,
+        VkPipeline strokePipeline, VkPipelineLayout strokeLayout,
+        VkDescriptorSet descriptorSet);
 
 
 

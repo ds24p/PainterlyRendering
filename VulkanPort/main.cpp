@@ -165,7 +165,8 @@ int main(int argc, char** argv) {
                 camera.getProjectionMatrix(), camera.getPosition(), settings,
                 scene.usesParticleMesh(),
                 {static_cast<float>(width), static_cast<float>(height)});
-            return VulkanContext::Frame{scene.mesh(), camera, model, std::as_bytes(std::span{&uniforms, 1})};
+            return VulkanContext::Frame{scene.sourceMesh(), scene.mesh(), scene.usesParticleMesh(),
+                camera, model, std::as_bytes(std::span{&uniforms, 1})};
         });
     } catch (const std::exception& error) {
         std::cerr << "VulkanPort: " << error.what() << '\n';

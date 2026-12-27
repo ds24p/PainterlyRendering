@@ -44,9 +44,10 @@ VulkanPipeline::VulkanPipeline(VkDevice device,
     VkExtent2D extent,
     VkRenderPass renderPass,
     const std::string& vertShaderPath,
-    const std::string& fragShaderPath)
+    const std::string& fragShaderPath,
+    VulkanPipelineMode mode)
     : device(device) {
-    createGraphicsPipeline(extent, renderPass, vertShaderPath, fragShaderPath);
+    createGraphicsPipeline(extent, renderPass, vertShaderPath, fragShaderPath, mode);
 }
 
 // Destructor
@@ -66,7 +67,8 @@ VulkanPipeline::~VulkanPipeline() {
 void VulkanPipeline::createGraphicsPipeline(VkExtent2D extent,
     VkRenderPass renderPass,
     const std::string& vertShaderPath,
-    const std::string& fragShaderPath) {
+    const std::string& fragShaderPath,
+    VulkanPipelineMode mode) {
     auto vertShaderCode = readFile(vertShaderPath);
     auto fragShaderCode = readFile(fragShaderPath);
 
@@ -145,8 +147,8 @@ void VulkanPipeline::createGraphicsPipeline(VkExtent2D extent,
 
     VkPipelineDepthStencilStateCreateInfo depthStencil{};
     depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depthStencil.depthTestEnable = VK_TRUE;
-    depthStencil.depthWriteEnable = VK_TRUE;
+    depthStencil.depthTestEnable = mode == VulkanPipelineMode::Strokes ? VK_FALSE : VK_TRUE;
+    depthStencil.depthWriteEnable = mode == VulkanPipelineMode::Strokes ? VK_FALSE : VK_TRUE;
     depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
     depthStencil.depthBoundsTestEnable = VK_FALSE;
     depthStencil.stencilTestEnable = VK_FALSE;
@@ -157,7 +159,13 @@ void VulkanPipeline::createGraphicsPipeline(VkExtent2D extent,
         VK_COLOR_COMPONENT_G_BIT |
         VK_COLOR_COMPONENT_B_BIT |
         VK_COLOR_COMPONENT_A_BIT;
-    colorBlendAttachment.blendEnable = VK_FALSE;
+    colorBlendAttachment.blendEnable = mode == VulkanPipelineMode::Strokes ? VK_TRUE : VK_FALSE;
+    colorBlendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    colorBlendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    colorBlendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+    colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    colorBlendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
 
     VkPipelineColorBlendStateCreateInfo colorBlending{};
     colorBlending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -170,7 +178,7 @@ void VulkanPipeline::createGraphicsPipeline(VkExtent2D extent,
     uboLayoutBinding.binding = 0;
     uboLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     uboLayoutBinding.descriptorCount = 1;
-    uboLayoutBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    uboLayoutBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     uboLayoutBinding.pImmutableSamplers = nullptr;
 
     VkDescriptorSetLayoutBinding brushLayoutBinding{};
@@ -179,10 +187,18 @@ void VulkanPipeline::createGraphicsPipeline(VkExtent2D extent,
     brushLayoutBinding.descriptorCount = 5;
     brushLayoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
+    VkDescriptorSetLayoutBinding cameraPositionBinding{};
+    cameraPositionBinding.binding = 2;
+    cameraPositionBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    cameraPositionBinding.descriptorCount = 1;
+    cameraPositionBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
     VkDescriptorSetLayoutCreateInfo layoutInfo{};
     layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    const VkDescriptorSetLayoutBinding bindings[] = {uboLayoutBinding, brushLayoutBinding};
-    layoutInfo.bindingCount = 2;
+    const VkDescriptorSetLayoutBinding bindings[] = {
+        uboLayoutBinding, brushLayoutBinding, cameraPositionBinding
+    };
+    layoutInfo.bindingCount = 3;
     layoutInfo.pBindings = bindings;
 
     if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &descriptorSetLayout) != VK_SUCCESS) {

@@ -24,6 +24,7 @@
 #include "Mesh.hpp"
 #include "VulkanBuffer.hpp"
 #include "VulkanTexture.hpp"
+#include "CameraPositionTarget.hpp"
 
 #include <memory>
 
@@ -33,7 +34,9 @@ constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 class VulkanContext {
 public:
     struct Frame {
-        Mesh& mesh;
+        Mesh& sourceMesh;
+        Mesh& renderMesh;
+        bool usesParticleMesh;
         Camera& camera;
         glm::mat4 model;
         // Optional caller-owned bytes, valid through drawFrame.
@@ -70,12 +73,15 @@ private:
     VulkanRenderPass* renderPass = nullptr;
     VulkanFramebuffer* framebuffer = nullptr;
     VulkanPipeline* pipeline = nullptr;
+    VulkanPipeline* strokePipeline = nullptr;
+    VulkanPipeline* positionPipeline = nullptr;
     VulkanCommand* command = nullptr;
     VulkanSync* sync = nullptr;
 
     // 🔥 Added for Uniform Buffers and Descriptor Sets
     std::vector<VulkanBuffer*> uniformBuffers;
     std::vector<std::unique_ptr<VulkanTexture>> brushTextures;
+    std::vector<std::unique_ptr<CameraPositionTarget>> positionTargets;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> descriptorSets;
     bool imguiInitialized = false;
