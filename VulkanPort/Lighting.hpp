@@ -8,13 +8,15 @@
 
 namespace painterly {
 
+using glm::vec3;
+
 struct DirectionalLight {
-    glm::vec3 directionToLight;
-    glm::vec3 weightedColor;
+    vec3 directionToLight;
+    vec3 weightedColor;
 };
 
 struct SceneLighting {
-    glm::vec3 ambient;
+    vec3 ambient;
     std::array<DirectionalLight, 6 + std::tuple_size_v<decltype(ParametersController::lights)>> directional;
 };
 
