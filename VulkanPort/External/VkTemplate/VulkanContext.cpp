@@ -6,6 +6,7 @@
 #include <imgui.h>
 #include <stdexcept>
 #include <iostream>
+#include <array>
 #include <glm/gtc/matrix_transform.hpp>
 
 struct MVP {
@@ -44,6 +45,14 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
     VkPhysicalDeviceProperties physicalDeviceProperties{};
     vkGetPhysicalDeviceProperties(device->getPhysicalDevice(), &physicalDeviceProperties);
     deviceName = physicalDeviceProperties.deviceName;
+    constexpr std::array brushNames{"stroke1", "stroke2", "stroke3", "stroke4", "stroke5"};
+    brushTextures.reserve(brushNames.size());
+    for (const char* brushName : brushNames) {
+        const auto texturePath = std::string(VULKAN_BRUSH_TEXTURE_DIR) + "/" + brushName + ".png";
+        brushTextures.push_back(std::make_unique<VulkanTexture>(device->getDevice(),
+            device->getPhysicalDevice(), device->getGraphicsQueue(),
+            device->getGraphicsQueueFamilyIndex(), texturePath));
+    }
     swapchain = new VulkanSwapchain(device->getPhysicalDevice(), device->getDevice(), vulkanWindow->getSurface(), width, height);
     renderPass = new VulkanRenderPass(device->getDevice(), device->getPhysicalDevice(), swapchain->getImageFormat());
     framebuffer = new VulkanFramebuffer(device->getDevice(), device->getPhysicalDevice(), renderPass->get(),
@@ -71,14 +80,16 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
     }
 
     // Create Descriptor Pool
-    VkDescriptorPoolSize poolSize{};
-    poolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    poolSize.descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT);
+    const VkDescriptorPoolSize poolSizes[] = {
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT * brushTextures.size())}
+    };
 
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    poolInfo.poolSizeCount = 1;
-    poolInfo.pPoolSizes = &poolSize;
+    poolInfo.poolSizeCount = static_cast<uint32_t>(std::size(poolSizes));
+    poolInfo.pPoolSizes = poolSizes;
     poolInfo.maxSets = MAX_FRAMES_IN_FLIGHT;
 
     if (vkCreateDescriptorPool(device->getDevice(), &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS) {
@@ -106,16 +117,24 @@ void VulkanContext::init(const std::optional<std::string>& preferredDeviceName) 
         bufferInfo.offset = 0;
         bufferInfo.range = bufferSize;
 
-        VkWriteDescriptorSet descriptorWrite{};
-        descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        descriptorWrite.dstSet = descriptorSets[i];
-        descriptorWrite.dstBinding = 0;
-        descriptorWrite.dstArrayElement = 0;
-        descriptorWrite.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        descriptorWrite.descriptorCount = 1;
-        descriptorWrite.pBufferInfo = &bufferInfo;
-
-        vkUpdateDescriptorSets(device->getDevice(), 1, &descriptorWrite, 0, nullptr);
+        std::array<VkDescriptorImageInfo, 5> imageInfos{};
+        for (std::size_t brush = 0; brush < brushTextures.size(); ++brush) {
+            imageInfos[brush] = brushTextures[brush]->descriptorInfo();
+        }
+        VkWriteDescriptorSet descriptorWrites[2]{};
+        descriptorWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        descriptorWrites[0].dstSet = descriptorSets[i];
+        descriptorWrites[0].dstBinding = 0;
+        descriptorWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        descriptorWrites[0].descriptorCount = 1;
+        descriptorWrites[0].pBufferInfo = &bufferInfo;
+        descriptorWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        descriptorWrites[1].dstSet = descriptorSets[i];
+        descriptorWrites[1].dstBinding = 1;
+        descriptorWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descriptorWrites[1].descriptorCount = static_cast<uint32_t>(imageInfos.size());
+        descriptorWrites[1].pImageInfo = imageInfos.data();
+        vkUpdateDescriptorSets(device->getDevice(), 2, descriptorWrites, 0, nullptr);
     }
 
     command = new VulkanCommand(
@@ -288,6 +307,7 @@ void VulkanContext::cleanup() {
     }
     delete command;
     if (descriptorPool) vkDestroyDescriptorPool(device->getDevice(), descriptorPool, nullptr);
+    brushTextures.clear();
     for (auto buf : uniformBuffers) {
         delete buf;
     }

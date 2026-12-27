@@ -90,8 +90,7 @@ void VulkanPipeline::createGraphicsPipeline(VkExtent2D extent,
     // === Vertex Input ===
     auto bindingDescription = Vertex::getBindingDescription();
     auto attributeDescriptions = Vertex::getAttributeDescriptions();
-    // The preview shader consumes position, color and normal.
-    attributeDescriptions.resize(3);
+    // The preview shader consumes position, color, normal, UV and brush index.
 
     VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
     vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -174,10 +173,17 @@ void VulkanPipeline::createGraphicsPipeline(VkExtent2D extent,
     uboLayoutBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     uboLayoutBinding.pImmutableSamplers = nullptr;
 
+    VkDescriptorSetLayoutBinding brushLayoutBinding{};
+    brushLayoutBinding.binding = 1;
+    brushLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    brushLayoutBinding.descriptorCount = 5;
+    brushLayoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
     VkDescriptorSetLayoutCreateInfo layoutInfo{};
     layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.bindingCount = 1;
-    layoutInfo.pBindings = &uboLayoutBinding;
+    const VkDescriptorSetLayoutBinding bindings[] = {uboLayoutBinding, brushLayoutBinding};
+    layoutInfo.bindingCount = 2;
+    layoutInfo.pBindings = bindings;
 
     if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &descriptorSetLayout) != VK_SUCCESS) {
         throw std::runtime_error("Failed to create descriptor set layout!");

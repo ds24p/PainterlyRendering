@@ -82,7 +82,8 @@ foreach(model sphere bunny teapot quad)
     configure_file("models/${model}.obj" "${MODEL_PREVIEW_DIR}/${model}.obj" COPYONLY)
 endforeach()
 target_compile_definitions(VkTemplateCore PRIVATE
-    VULKAN_CUBE_SHADER_DIR="${SHADER_OUTPUT_DIR}")
+    VULKAN_CUBE_SHADER_DIR="${SHADER_OUTPUT_DIR}"
+    VULKAN_BRUSH_TEXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../assets/texture")
 
 add_executable(VulkanPort main.cpp Scene.cpp Lighting.cpp Rendering/ParticleSystem.cpp
     Settings/ParametersController.cpp "${VK_TEMPLATE_DIR}/ObjPreview.cpp")

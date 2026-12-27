@@ -11,6 +11,8 @@ struct Vertex {
     glm::vec3 color;
     glm::vec3 normal{0.0f};
     glm::vec2 uv{0.0f};
+    float textureIndex = 0.0f;
+    float strokeSize = 0.0f;
     static VkVertexInputBindingDescription getBindingDescription();
     static std::vector<VkVertexInputAttributeDescription> getAttributeDescriptions();
 };

@@ -15,6 +15,7 @@
 namespace {
 
 constexpr const char* geometries[] = {"sphere", "bunny", "teapot", "quad"};
+constexpr const char* brushTextures[] = {"stroke1", "stroke2", "stroke3", "stroke4", "stroke5"};
 
 std::uint32_t stableSeed(std::string_view name) {
     std::uint32_t seed = 2166136261u;
@@ -51,6 +52,13 @@ const char* drawSettings(painterly::ParametersController& settings,
             ImGui::Checkbox("Enabled", &layer.enabled);
             ImGui::SliderInt("Stroke count", &layer.strokeCount, 0, 15000);
             ImGui::SliderFloat("Stroke size", &layer.strokeSize, 0.04f, 0.4f);
+            int brushIndex = 0;
+            for (int brush = 0; brush < 5; ++brush) {
+                if (layer.strokeTexture == brushTextures[brush]) brushIndex = brush;
+            }
+            if (ImGui::Combo("Brush texture", &brushIndex, brushTextures, 5)) {
+                layer.strokeTexture = brushTextures[brushIndex];
+            }
             ImGui::Checkbox("Rotate strokes", &layer.enableRotation);
             ImGui::SliderFloat("Curve", &layer.curveFactor, 0.0f, 2.0f);
             ImGui::SliderFloat2("Hue range", layer.hue.data(), 0.0f, 1.0f);
@@ -154,7 +162,9 @@ int main(int argc, char** argv) {
             const auto model = scene.modelMatrix();
             auto& camera = scene.camera();
             uniforms = painterly::makePreviewUniforms(model, camera.getViewMatrix(),
-                camera.getProjectionMatrix(), camera.getPosition(), settings);
+                camera.getProjectionMatrix(), camera.getPosition(), settings,
+                scene.usesParticleMesh(),
+                {static_cast<float>(width), static_cast<float>(height)});
             return VulkanContext::Frame{scene.mesh(), camera, model, std::as_bytes(std::span{&uniforms, 1})};
         });
     } catch (const std::exception& error) {

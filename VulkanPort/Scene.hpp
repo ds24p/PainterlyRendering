@@ -23,6 +23,7 @@ public:
     bool particleSettingsChanged(const std::vector<painterly::StrokeLayerSettings>& settings) const;
     Mesh& mesh() const { return *gpuMesh; }
     Mesh& renderMesh() const { return particleMesh ? *particleMesh : *gpuMesh; }
+    bool usesParticleMesh() const { return particleMesh != nullptr; }
     const mat4& framing() const { return previewTransform; }
     bool isObj() const { return path.has_value(); }
 
@@ -42,6 +43,7 @@ public:
     Scene(float aspect, GameObject& initialObject);
     void activate(GameObject& object);
     Mesh& mesh() const { return activeObject.get().renderMesh(); }
+    bool usesParticleMesh() const { return activeObject.get().usesParticleMesh(); }
     Camera& camera() { return previewCamera; }
     mat4 modelMatrix() const;
 

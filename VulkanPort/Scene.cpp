@@ -12,7 +12,8 @@ namespace {
 bool sameParticleSettings(const painterly::StrokeLayerSettings& left,
     const painterly::StrokeLayerSettings& right) {
     return left.enabled == right.enabled && left.strokeCount == right.strokeCount &&
-        left.strokeSize == right.strokeSize && left.hue == right.hue &&
+        left.strokeSize == right.strokeSize && left.strokeTexture == right.strokeTexture &&
+        left.hue == right.hue &&
         left.saturation == right.saturation && left.luminance == right.luminance;
 }
 

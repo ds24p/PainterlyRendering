@@ -23,6 +23,8 @@ std::vector<VkVertexInputAttributeDescription> Vertex::getAttributeDescriptions(
         {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, color)},
         {2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)},
         {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)},
+        {4, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, textureIndex)},
+        {5, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, strokeSize)},
     };
 }
 

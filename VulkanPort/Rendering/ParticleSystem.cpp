@@ -172,25 +172,24 @@ MeshData ParticleSystem::renderMeshData() const {
 
     for (const auto& layer : layers_) {
         if (!layer.settings.enabled || layer.particles.empty() || layer.settings.strokeSize <= 0.0f) continue;
-        const float halfLength = layer.settings.strokeSize * 0.75f;
-        const float halfWidth = layer.settings.strokeSize * 0.22f;
+        const auto textureName = layer.settings.strokeTexture;
+        const auto texturePosition = textureName.rfind("stroke", 0) == 0
+            ? std::stoi(textureName.substr(6)) : 0;
+        if (texturePosition < 1 || texturePosition > 5) {
+            throw std::invalid_argument("Particle layer brush must be stroke1 through stroke5");
+        }
+        const float textureIndex = static_cast<float>(texturePosition - 1);
         for (const auto& particle : layer.particles) {
             const glm::vec3 normal = glm::normalize(particle.normal);
-            const glm::vec3 reference = std::abs(normal.y) < 0.9f
-                ? glm::vec3(0.0f, 1.0f, 0.0f)
-                : glm::vec3(1.0f, 0.0f, 0.0f);
-            const glm::vec3 tangent = glm::normalize(glm::cross(reference, normal));
-            const glm::vec3 bitangent = glm::normalize(glm::cross(normal, tangent));
-            const glm::vec3 longAxis = tangent * halfLength;
-            const glm::vec3 shortAxis = bitangent * halfWidth;
             const std::uint32_t base = static_cast<std::uint32_t>(result.vertices.size());
-            const auto appendVertex = [&](const glm::vec3& position) {
-                result.vertices.push_back({position, particle.color, normal, glm::vec2(0.0f)});
+            const auto appendVertex = [&](const glm::vec2& uv) {
+                result.vertices.push_back({particle.position, particle.color, normal, uv,
+                    textureIndex, layer.settings.strokeSize});
             };
-            appendVertex(particle.position - longAxis - shortAxis);
-            appendVertex(particle.position + longAxis - shortAxis);
-            appendVertex(particle.position + longAxis + shortAxis);
-            appendVertex(particle.position - longAxis + shortAxis);
+            appendVertex({0.0f, 0.0f});
+            appendVertex({1.0f, 0.0f});
+            appendVertex({1.0f, 1.0f});
+            appendVertex({0.0f, 1.0f});
             result.indices.insert(result.indices.end(), {
                 base, base + 1, base + 2, base, base + 2, base + 3
             });

@@ -23,6 +23,9 @@
 #include "Camera.hpp"
 #include "Mesh.hpp"
 #include "VulkanBuffer.hpp"
+#include "VulkanTexture.hpp"
+
+#include <memory>
 
 constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
@@ -72,6 +75,7 @@ private:
 
     // 🔥 Added for Uniform Buffers and Descriptor Sets
     std::vector<VulkanBuffer*> uniformBuffers;
+    std::vector<std::unique_ptr<VulkanTexture>> brushTextures;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> descriptorSets;
     bool imguiInitialized = false;
