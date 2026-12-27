@@ -5,6 +5,8 @@
 #include <string>
 #include <optional>
 #include <functional>
+#include <cstddef>
+#include <span>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -31,10 +33,12 @@ public:
         Mesh& mesh;
         Camera& camera;
         glm::mat4 model;
+        // Optional caller-owned bytes, valid through drawFrame.
+        std::span<const std::byte> uniforms{};
     };
 
     VulkanContext(uint32_t width, uint32_t height, const char* title,
-        std::optional<std::string> preferredDeviceName = std::nullopt);
+        std::optional<std::string> preferredDeviceName = std::nullopt, VkDeviceSize uniformSize = 0);
     ~VulkanContext();
     void run(const std::function<Frame()>& buildFrame);
     void waitIdle() const;
@@ -51,6 +55,7 @@ private:
 
     uint32_t width, height;
     const char* title;
+    VkDeviceSize uniformSize;
     uint32_t currentFrame = 0;
 
     GLFWwindow* window = nullptr;

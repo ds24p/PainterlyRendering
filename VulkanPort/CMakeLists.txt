@@ -15,6 +15,7 @@ endif()
 find_package(Vulkan REQUIRED)
 find_package(glfw3 3.3 CONFIG REQUIRED)
 find_program(GLSLC_EXECUTABLE NAMES glslc REQUIRED)
+find_program(SLANGC_EXECUTABLE NAMES slangc REQUIRED)
 include(FetchContent)
 
 find_package(glm CONFIG QUIET)
@@ -45,9 +46,10 @@ set(SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${SHADER_OUTPUT_DIR}")
 add_custom_command(
     OUTPUT "${SHADER_OUTPUT_DIR}/vert.spv"
-    COMMAND "${GLSLC_EXECUTABLE}" -fshader-stage=vert
-        "${VK_TEMPLATE_DIR}/vertex.vert" -o "${SHADER_OUTPUT_DIR}/vert.spv"
-    DEPENDS "${VK_TEMPLATE_DIR}/vertex.vert"
+    COMMAND "${SLANGC_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/model-preview.vert.slang"
+        -entry main -target spirv -profile spirv_1_5 -matrix-layout-column-major -fp-mode precise
+        -o "${SHADER_OUTPUT_DIR}/vert.spv"
+    DEPENDS shaders/model-preview.vert.slang shaders/lighting.slang
     VERBATIM)
 add_custom_command(
     OUTPUT "${SHADER_OUTPUT_DIR}/frag.spv"
@@ -82,11 +84,19 @@ endforeach()
 target_compile_definitions(VkTemplateCore PRIVATE
     VULKAN_CUBE_SHADER_DIR="${SHADER_OUTPUT_DIR}")
 
-add_executable(VulkanPort main.cpp Rendering/Scene.cpp
+add_executable(VulkanPort main.cpp Scene.cpp Lighting.cpp
     Settings/ParametersController.cpp "${VK_TEMPLATE_DIR}/ObjPreview.cpp")
 target_compile_definitions(VulkanPort PRIVATE VULKAN_MODEL_PREVIEW_DIR="${MODEL_PREVIEW_DIR}")
 add_dependencies(VulkanPort VulkanPortShaders)
 target_link_libraries(VulkanPort PRIVATE VkTemplateCore PainterlyModelLoading)
+
+option(PAINTERLY_LIGHTING_CHECK "Build the standalone Vulkan lighting verification" OFF)
+if(PAINTERLY_LIGHTING_CHECK)
+    if(NOT BUILD_TESTING)
+        message(FATAL_ERROR "PAINTERLY_LIGHTING_CHECK requires BUILD_TESTING")
+    endif()
+    add_subdirectory(tests)
+endif()
 
 if(MSVC)
     target_compile_options(VulkanPort PRIVATE /W4 /permissive-)

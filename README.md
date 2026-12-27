@@ -25,8 +25,8 @@ cd PainterlyRendering
 
 For Vulkan on Windows, install Visual Studio C++ desktop build tools, CMake 3.20+,
 the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home), and a Vulkan-capable GPU/driver.
-The Vulkan preview uses `glslc` from the SDK to compile its GLSL shaders.
-Open a new terminal and check that `glslc --version` runs.
+The Vulkan preview uses `slangc` for its vertex shader and `glslc` for its
+fragment shader. Open a new terminal and check that both SDK tools are on PATH.
 
 ### 2. Build and run WebGL
 

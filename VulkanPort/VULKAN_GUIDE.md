@@ -18,7 +18,7 @@ The Vulkan application opens a 1280×720 GLFW window with an ImGui settings pane
 
 ## Build dependencies
 
-CMake requires Vulkan, GLFW, and `glslc` from the Vulkan SDK. It uses installed GLM when available and fetches GLM 1.0.3 otherwise. It fetches Dear ImGui v1.93.1 and builds its GLFW and Vulkan backends. The OBJ loader uses the pinned [TinyObjLoader dependency](ModelLoading/README.md).
+CMake requires Vulkan, GLFW, and the SDK's `slangc` and `glslc`. It uses installed GLM when available and fetches GLM 1.0.3 otherwise. It fetches Dear ImGui v1.93.1 and builds its GLFW and Vulkan backends. The OBJ loader uses the pinned [TinyObjLoader dependency](ModelLoading/README.md).
 
 For a single-config generator on Linux, run from the repository root with the development dependencies available:
 
@@ -40,7 +40,7 @@ cmake --build VulkanPort/build/gpu-model-preview --config Release
 ctest --test-dir VulkanPort/build/gpu-model-preview -C Release --output-on-failure
 ```
 
-If SDK discovery fails, set `VULKAN_SDK` to the SDK installation. If CMake cannot find the shader compiler, pass `-DGLSLC_EXECUTABLE:FILEPATH=<full-path-to-glslc.exe>` when configuring.
+If SDK discovery fails, set `VULKAN_SDK` to the SDK installation. If CMake cannot find a shader compiler, pass its full path using `SLANGC_EXECUTABLE` or `GLSLC_EXECUTABLE` when configuring.
 
 ### Offline build
 
@@ -58,6 +58,34 @@ cmake --build VulkanPort/build/gpu-model-preview --config Release
 ctest --test-dir VulkanPort/build/gpu-model-preview -C Release --output-on-failure
 ```
 
+### Standalone lighting verification
+
+With the SDK's `slangc` and the existing Node.js installation on PATH, use the
+same dependency configuration as the preview and enable the lighting check.
+The test uses the project's pinned Catch2 and needs a Vulkan 1.2 compute device.
+
+```powershell
+cmake -S VulkanPort -B VulkanPort/build/gpu-model-preview -DBUILD_TESTING=ON -DPAINTERLY_LIGHTING_CHECK=ON
+cmake --build VulkanPort/build/gpu-model-preview --config Release
+& .\VulkanPort\build\gpu-model-preview\tests\Release\PainterlyLightingTests.exe '[lighting]'
+```
+
+The check compiles the original GLSL lighting functions and the Slang port to
+SPIR-V, then dispatches both on the same inputs. It compares diffuse, specular,
+summed lighting and tinted stroke RGB, including all 500 saved sphere strokes.
+The absolute tolerance of `3e-5` allows float32 rounding differences across
+accumulation and the two compiler paths for normalization, reflection and
+power. Analytic cases independently check direction, color and camera response.
+Off-axis reflection cases change specular intensity and power independently and
+check each result against both the original GLSL and its expected red value.
+
+The Vulkan interactive ambient setting stays at `0.2`, and the deterministic
+`sphere-v1` ambient stays black. WebGL starts with black ambient even though its
+slider shows `0.2`. The slider fires its initial callback before the scene
+handler is registered, so the ambient is only applied after the control changes.
+Before integrating the stroke pass, the team will decide whether Vulkan should
+reproduce that startup behavior or apply its current setting immediately.
+
 ### Launch
 
 Close each window before launching the next preview. To enable the SDK validation layer for these launches, first confirm that `vulkaninfo --summary` lists `VK_LAYER_KHRONOS_validation`.
@@ -72,7 +100,7 @@ foreach ($name in 'android','bunny','lamp','pool','quad','sphere','teapot','wate
 Remove-Item Env:VK_INSTANCE_LAYERS
 ```
 
-`--model` takes an OBJ path relative to the launch directory or an absolute path. OBJ startup logs report source positions, unified vertices, triangles, indices, and uploaded counts. Android should report UVs absent. The preview uses a constant vertex color and a bounds-based model matrix to fit the object while preserving its uploaded coordinates. The OBJ preview camera is offset horizontally to leave room for the settings panel.
+`--model` takes an OBJ path relative to the launch directory or an absolute path. OBJ startup logs report source positions, unified vertices, triangles, indices, and uploaded counts. Android should report UVs absent. The preview shades a constant base color using OBJ normals and uses a bounds-based model matrix to fit the object while preserving its uploaded coordinates. The OBJ preview camera is offset horizontally to leave room for the settings panel.
 
 To try another model, use `--model` with an OBJ in the [supported triangle format](ModelLoading/README.md#input-and-output). Use an absolute OBJ path when launching from the build directory. Adding another bundled dropdown entry requires updating the model lists in CMake and `main.cpp` together. The dropdown resolves its built-in models from the configured build directory regardless of launch directory. A relocated build needs a new configure because the bundled-model and shader paths are configure-time absolute paths.
 
@@ -141,7 +169,7 @@ The vertex shader applies the model, view, and projection transforms:
 clip position = projection × view × model × vertex position
 ```
 
-`model` rotates the geometry around the Y axis and includes the OBJ preview framing transform when applicable. `view` comes from the camera. `projection` is a perspective projection. The vertex shader passes the vertex color to the fragment shader, which writes it to the color attachment.
+`model` rotates the geometry around the Y axis and includes the OBJ preview framing transform when applicable. `view` comes from the camera. `projection` is a perspective projection. The Slang vertex shader evaluates lighting in world space for vertices with normals. The fragment shader writes the interpolated color to the color attachment.
 
 ## One frame
 
@@ -199,13 +227,21 @@ The name must match the Vulkan physical-device name reported by the driver. Leav
 
 ## Settings and rendering responsibilities
 
-The ImGui panel currently edits `Settings/ParametersController`, but the cube shaders only read the MVP matrices and vertex colors. The painterly controls therefore change settings data without changing the cube's appearance.
+The OBJ preview responds to Ambient, the three Light controls, and Layer 1's
+Specular amount and Specular power. To inspect the response, launch the sphere
+with `--model VulkanPort/models/sphere.obj`. Lower ambient, reduce the other
+keys, and vary one key's longitude, color, and luminance. Adjust the specular
+amount and power separately to see highlight strength and width. The startup
+cube has no normals and retains its original vertex colors.
 
-The application owns the settings instance and builds the ImGui panel through the frame callback. The context owns the ImGui backends and records the draw data alongside borrowed scene data. The preview has a fixed camera and automatic rotation.
+The application owns the settings and packs the frame uniform bytes after
+processing ImGui edits. The context uploads those bytes using the existing
+per-frame uniform buffers and records the draw. The preview has a fixed camera
+with model-dependent framing and automatic model rotation.
 
 ## Current limits
 
-- The render pass has no depth attachment or depth test. Overlapping front-facing triangles can draw over nearer surfaces in submission order, especially on concave models. Single-sided models such as the quad can disappear during the back-facing part of a rotation. The constant preview color shows silhouettes with limited interior shape detail.
+- The render pass uses a depth attachment and a less-than depth test so nearer surfaces occlude farther surfaces. Single-sided models such as the quad can still disappear during the back-facing part of a rotation.
 - The window can be resized, but the swapchain, framebuffers, and pipeline are not recreated after a resize or out-of-date swapchain.
 - Vulkan validation is opt-in. The Windows preview commands show how to enable the installed `VK_LAYER_KHRONOS_validation` for the launch.
 - ImGui's settings panel is fixed at 500×680 pixels and placed near the upper-left corner.
